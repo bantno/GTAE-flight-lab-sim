@@ -89,7 +89,8 @@ class ChildResult:
     timing_notes: list
 
 
-def _child_main(cfg: dict, args_dict: dict, shared, seq, cmd_q, res_q) -> None:
+def _child_main(cfg: dict, args_dict: dict, shared, seq, cmd_q, res_q,
+                evt_q) -> None:
     """Entry point for the physics process. Imports happen here so the parent
     never loads pygame/PyQt in the same interpreter as the integrator."""
     import sys
@@ -165,13 +166,26 @@ def _child_main(cfg: dict, args_dict: dict, shared, seq, cmd_q, res_q) -> None:
                     buf[IDX["restarts"]] = buf[IDX["restarts"]] + 1.0
                     buf[IDX["halted"]] = 0.0
                     buf[IDX["autostop"]] = 0.0
+                elif cmd == "dump_log":
+                    # Snapshot here (on the physics thread, between steps) and
+                    # write on a worker, so the .mat compression never lands
+                    # inside the step budget. See RealTimeLoop.dump_log.
+                    loop_ref.dump_log()
                 elif cmd == "stop":
                     loop_ref.stop(str(val))
         except queue.Empty:
             pass
 
+    def forward_events(loop_ref):
+        """Relay the loop's notifications to the parent process."""
+        for kind, text in loop_ref.poll_events():
+            try:
+                evt_q.put_nowait((kind, text))
+            except Exception:
+                pass
+
     loop.on_step = lambda out: publish(out, loop)
-    loop.on_poll = drain_commands
+    loop.on_poll = lambda ref: (drain_commands(ref), forward_events(ref))
     loop.start()
 
     duration = args_dict.get("duration")
@@ -190,12 +204,19 @@ def _child_main(cfg: dict, args_dict: dict, shared, seq, cmd_q, res_q) -> None:
     log_path = None
     if logger is not None and logger.n_samples:
         logger.tuning_log = loop.tuning_log
-        log_path = str(logger.save(metadata={
-            "rate_hz": loop.cfg.rate_hz,
-            "stopReason": loop.stop_reason or "",
-            "inertiaMode": cfg.get("model", {}).get("inertia_mode", "simulink"),
-            "paramChangeCount": float(len(loop.tuning_log)),
-        }))
+        # unique_log_name, not save()'s default: a mid-flight dump taken in the
+        # same second as the end of the run would otherwise share this name and
+        # be silently overwritten by it.
+        from ae4803.flightlog import unique_log_name
+        log_path = str(logger.save(
+            filename=unique_log_name(logger.log_dir),
+            metadata={
+                "rate_hz": loop.cfg.rate_hz,
+                "stopReason": loop.stop_reason or "",
+                "inertiaMode": cfg.get("model", {}).get("inertia_mode",
+                                                        "simulink"),
+                "paramChangeCount": float(len(loop.tuning_log)),
+            }))
     warnings = list(getattr(source, "watchdog", None).warnings) \
         if getattr(source, "watchdog", None) else []
     packets = sender.packets_sent if sender else 0
@@ -225,6 +246,8 @@ class PhysicsProcess:
         self._seq = ctx.Value("l", 0, lock=False)
         self._cmd_q = ctx.Queue()
         self._res_q = ctx.Queue()
+        #: child -> parent notifications (log dumps, errors)
+        self._evt_q = ctx.Queue()
         self._view = np.zeros(N_FIELDS)
         self.result: ChildResult | None = None
         self.stop_reason = ""
@@ -235,7 +258,8 @@ class PhysicsProcess:
         args_dict.pop("config", None)
         self._proc = ctx.Process(
             target=_child_main,
-            args=(cfg, args_dict, self._shared, self._seq, self._cmd_q, self._res_q),
+            args=(cfg, args_dict, self._shared, self._seq, self._cmd_q,
+                  self._res_q, self._evt_q),
             name="ae4803-physics", daemon=False)
 
     # --- lifecycle --------------------------------------------------------
@@ -264,8 +288,14 @@ class PhysicsProcess:
             self._proc.terminate()
 
     # --- data -------------------------------------------------------------
-    def snapshot(self) -> Snapshot | None:
-        """Seqlock read: retry while the writer is mid-update."""
+    def _fresh(self) -> np.ndarray:
+        """Seqlock read into self._view: retry while the writer is mid-update.
+
+        EVERY reader goes through here. Having some accessors read a cache that
+        only snapshot() refreshed meant sim_time and status() silently returned
+        whatever was true at the last repaint - fine for the GUI, which calls
+        snapshot() first, and a trap for anything else.
+        """
         for _ in range(4):
             s0 = self._seq.value
             if s0 & 1:
@@ -273,13 +303,17 @@ class PhysicsProcess:
             self._view[:] = np.frombuffer(self._shared.get_obj(), dtype=np.float64)
             if self._seq.value == s0:
                 break
-        if self._view[IDX["steps"]] <= 0:
+        return self._view
+
+    def snapshot(self) -> Snapshot | None:
+        v = self._fresh()
+        if v[IDX["steps"]] <= 0:
             return None
-        return Snapshot(self._view)
+        return Snapshot(v)
 
     @property
     def sim_time(self) -> float:
-        return float(self._view[IDX["sim_time"]])
+        return float(self._fresh()[IDX["sim_time"]])
 
     @property
     def paused(self) -> bool:
@@ -307,20 +341,36 @@ class PhysicsProcess:
         """Re-fly from the initial condition, keeping any derivative edits."""
         self._cmd_q.put(("restart", True))
 
+    def dump_log(self) -> None:
+        """Write the log recorded so far, without stopping the run."""
+        self._cmd_q.put(("dump_log", True))
+
+    def poll_events(self) -> list[tuple[str, str]]:
+        """Drain (kind, text) notifications the child has sent."""
+        out = []
+        while True:
+            try:
+                out.append(self._evt_q.get_nowait())
+            except Exception:
+                return out
+
     @property
     def restarts(self) -> int:
-        return int(self._view[IDX["restarts"]])
+        return int(self._fresh()[IDX["restarts"]])
 
     @property
     def halted(self) -> bool:
         """True when auto-stop has frozen the sim. The loop is still alive and
         will accept a restart - that is the whole point of halting rather than
         stopping."""
-        return bool(self._view[IDX["halted"]])
+        return bool(self._fresh()[IDX["halted"]])
 
     @property
     def param_changes(self) -> int:
-        return int(self._view[IDX["param_changes"]])
+        """Changes the CHILD has applied. Must be read fresh: the GUI compares
+        it before and after a push, and a cached copy would compare a number
+        against itself."""
+        return int(self._fresh()[IDX["param_changes"]])
 
     @property
     def initial_flags(self) -> dict:
@@ -330,7 +380,7 @@ class PhysicsProcess:
                 "autostop": bool(self.cfg.get("autostop", {}).get("enabled", True))}
 
     def status(self) -> dict:
-        v = self._view
+        v = self._fresh()
         return {"steps": int(v[IDX["steps"]]),
                 "overruns": int(v[IDX["overruns"]]),
                 "late_p99_us": float(v[IDX["late_p99_us"]]),

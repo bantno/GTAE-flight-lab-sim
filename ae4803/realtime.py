@@ -28,6 +28,7 @@ REALTIME_PRIORITY_CLASS needs admin, is not requested, and is not required.
 from __future__ import annotations
 
 import ctypes
+import queue
 import threading
 import time
 from dataclasses import dataclass, field
@@ -36,6 +37,7 @@ import numpy as np
 
 from . import tuning
 from .controls import PilotCommands
+from .flightlog import unique_log_name
 
 
 # --- Windows timing helpers (all per-user, no admin) ----------------------
@@ -232,6 +234,11 @@ class RealTimeLoop:
         self._lock = threading.Lock()
         self._snapshot = None
         self._pilot = PilotCommands()
+        #: callables to run ON the physics thread, between steps
+        self._todo: "queue.Queue" = queue.Queue()
+        #: notifications for whoever is driving the UI
+        self._events: "queue.Queue" = queue.Queue()
+        self._dumps = 0
 
     # --- control ----------------------------------------------------------
     def start(self) -> None:
@@ -317,6 +324,76 @@ class RealTimeLoop:
         self.tuning_log.record(self.sim_time, key, old, float(value))
         return old
 
+    # --- events and deferred work ----------------------------------------
+    def post(self, fn) -> None:
+        """Run `fn(self)` on the physics thread, between two steps."""
+        self._todo.put(fn)
+
+    def _emit(self, kind: str, text: str) -> None:
+        self._events.put((kind, text))
+
+    def poll_events(self) -> list[tuple[str, str]]:
+        """Drain pending (kind, text) notifications. Safe from any thread."""
+        out = []
+        while True:
+            try:
+                out.append(self._events.get_nowait())
+            except queue.Empty:
+                return out
+
+    def dump_log(self) -> None:
+        """Write the flight log recorded so far WITHOUT stopping the run.
+
+        Two hops, deliberately. The snapshot has to happen on the physics
+        thread so it cannot catch `record` midway through a sample; the .mat
+        write must NOT, because compressing a few hundred thousand samples
+        takes far longer than the 5 ms step budget and every step of it would
+        be an overrun. So: snapshot between steps, then hand the copy to a
+        throwaway writer thread and carry on flying.
+        """
+        self.post(self._dump_on_thread)
+
+    def _dump_on_thread(self, _loop=None) -> None:
+        if self.logger is None:
+            self._emit("log_error", "logging is disabled for this run")
+            return
+        if not self.logger.n_samples:
+            self._emit("log_error", "nothing recorded yet")
+            return
+        clone = self.logger.snapshot()                  # on the physics thread
+        clone.tuning_log = tuning.TuningLog(list(self.tuning_log.entries))
+        t_now, n = self.sim_time, clone.n_samples
+        self._dumps += 1
+        meta = {"rate_hz": self.cfg.rate_hz,
+                "stopReason": "mid-flight dump (the run continued)",
+                "midFlightDump": 1.0,
+                "dumpIndex": float(self._dumps),
+                "simTimeAtDump": float(t_now),
+                "paramChangeCount": float(len(clone.tuning_log))}
+
+        def write():
+            try:
+                path = clone.save(filename=unique_log_name(clone.log_dir),
+                                  metadata=meta)
+                self._emit("log_saved", f"{path}|{n}|{t_now:.1f}")
+            except Exception as exc:                      # pragma: no cover
+                self._emit("log_error", f"could not write the log: {exc}")
+
+        threading.Thread(target=write, name="ae4803-logdump",
+                         daemon=True).start()
+
+    @property
+    def param_changes(self) -> int:
+        """How many parameter changes this loop has actually applied.
+
+        The GUI compares this before and after a push to confirm the model took
+        the values, which matters most in the separate-process case where
+        set_parameter is a queue put that cannot report failure. Same name and
+        meaning as PhysicsProcess.param_changes, so the panel does not care
+        which one it is talking to.
+        """
+        return len(self.tuning_log)
+
     @property
     def initial_flags(self) -> dict:
         return {"wing_leveler": self.model.ap.wing_leveler_on,
@@ -357,6 +434,7 @@ class RealTimeLoop:
                 # that resumes it - pause would be a one-way trip.
                 if self.on_poll is not None:
                     self.on_poll(self)
+                self._run_todo()
 
                 if self.paused or self.halted:
                     next_deadline = begin + h
@@ -404,6 +482,22 @@ class RealTimeLoop:
 
         if self.on_stop is not None:
             self.on_stop(self)
+
+    def _run_todo(self) -> None:
+        """Work posted from another thread, run here between steps.
+
+        One job per iteration: these are short (a log snapshot), but running an
+        unbounded queue of them inside the step budget is how a convenience
+        becomes an overrun.
+        """
+        try:
+            fn = self._todo.get_nowait()
+        except queue.Empty:
+            return
+        try:
+            fn(self)
+        except Exception as exc:                          # pragma: no cover
+            self._emit("log_error", f"deferred task failed: {exc}")
 
     def _read_input(self) -> PilotCommands:
         src = self.input_source

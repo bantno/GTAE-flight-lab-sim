@@ -82,6 +82,25 @@ EXTRA_SIGNALS: tuple[tuple[str, str], ...] = (
 )
 
 
+def unique_log_name(log_dir, timestamp: time.struct_time | None = None) -> str:
+    """The model's mmddyy_HHMMSS.mat, made unique if that name is taken.
+
+    The StopFcn's name has one-second resolution, which is fine when a run
+    produces one log at the end. Dumping mid-flight does not: press the button
+    twice in the same second and the second dump would silently overwrite the
+    first.
+    """
+    ts = timestamp or time.localtime()
+    stem = time.strftime("%m%d%y_%H%M%S", ts)
+    d = Path(log_dir)
+    if not (d / f"{stem}.mat").exists():
+        return f"{stem}.mat"
+    for i in range(2, 1000):
+        if not (d / f"{stem}_{i}.mat").exists():
+            return f"{stem}_{i}.mat"
+    return f"{stem}_{int(time.time() * 1000) % 100000}.mat"
+
+
 def matlab_safe(name: str) -> str:
     """Same transformation MATLAB's matlab.lang.makeValidName applies."""
     out = []
@@ -140,6 +159,28 @@ class FlightLogger:
     @property
     def n_samples(self) -> int:
         return len(self._t)
+
+    def snapshot(self) -> "FlightLogger":
+        """Detached copy of what has been recorded, safe to save elsewhere.
+
+        Writing a .mat takes long enough that doing it on the physics thread
+        would overrun the step budget, but `record` appends to `_t` and then to
+        each of ~37 row lists one at a time, so a reader that arrives mid-record
+        sees them at different lengths and writes a log whose channels do not
+        line up. Copying truncated to the shortest list makes the copy
+        self-consistent whenever it is taken; take it on the physics thread
+        (between steps) and it is exact as well.
+
+        Nothing is cleared, so the run's final log is unaffected.
+        """
+        clone = FlightLogger(log_dir=self.log_dir, params_mat=self.params_mat,
+                             max_samples=self.max_samples,
+                             decimate=self.decimate)
+        n = min([len(self._t)] + [len(v) for v in self._rows.values()])
+        clone._t = list(self._t[:n])
+        clone._rows = {k: list(v[:n]) for k, v in self._rows.items()}
+        clone._n = self._n
+        return clone
 
     def _dataset(self):
         """Build a 1xN MATLAB STRUCT ARRAY standing in for Simulink's Dataset.

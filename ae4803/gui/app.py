@@ -16,7 +16,7 @@ import collections
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QGroupBox,
                              QHBoxLayout, QLabel, QMainWindow, QPushButton,
@@ -111,6 +111,338 @@ class StripChart(pg.PlotWidget):
                 curve.setData(rel, y[::step])
 
 
+class GaugeRow(QWidget):
+    """The five instruments in a single row.
+
+    One row rather than a 3x2 block so the strip can sit over the X-Plane
+    window like a real panel. Each Instrument draws square and centred
+    (side = min(w, h)), so the row stays correct at any width - it just gets
+    shorter, and 150 px is the floor each gauge enforces for itself.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._min_side = self.DOCKED_MIN_SIDE
+        self.setSizePolicy(QSizePolicy.Policy.Expanding,
+                           QSizePolicy.Policy.Fixed)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        self.asi = AirspeedIndicator()
+        self.adi = AttitudeIndicator()
+        self.alt = Altimeter()
+        self.hdg = HeadingIndicator()
+        self.vsi = ClimbIndicator()
+        for g in self.gauges:
+            g.setSizePolicy(QSizePolicy.Policy.Expanding,
+                            QSizePolicy.Policy.Expanding)
+            lay.addWidget(g, 1)
+
+    #: Layout spacing between the five dials, total.
+    _GAPS = 6 * 4
+    #: Smallest dial the row will ask for. Docked this is the Instrument class
+    #: default; floated it is relaxed, because over the X-Plane view a small
+    #: unobtrusive strip is often what you want and every dial scales its ticks
+    #: and captions off the radius anyway (with a 7 pt font floor).
+    DOCKED_MIN_SIDE = 150
+    FLOATING_MIN_SIDE = 92
+
+    @property
+    def gauges(self) -> tuple:
+        return (self.asi, self.adi, self.alt, self.hdg, self.vsi)
+
+    # Each Instrument draws at side = min(w, h) and centres itself, so a row
+    # taller than one gauge is wide is just dead space - 320 px of it at the
+    # default window size, stolen from the readouts and charts below. So the
+    # row asks for exactly the height its width implies.
+    #
+    # This is sizeHint rather than heightForWidth because the dock widget
+    # between this row and the column layout does not propagate
+    # heightForWidth, and the row collapses to zero height when it tries.
+    # resizeEvent calls updateGeometry() so the layout re-asks after a width
+    # change; that converges in one pass, since the answer depends only on the
+    # width and the width does not depend on the answer.
+    def _side(self) -> int:
+        w = self.width() or (180 * 5 + self._GAPS)
+        return max(self._min_side, int((w - self._GAPS) / 5.0))
+
+    def sizeHint(self) -> QSize:
+        return QSize(self._side() * 5 + self._GAPS, self._side())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(self._min_side * 5 + self._GAPS, self._min_side)
+
+    def set_min_side(self, n: int) -> None:
+        """Change the floor on dial size (see DOCKED/FLOATING_MIN_SIDE)."""
+        self._min_side = int(n)
+        for g in self.gauges:
+            g.setMinimumSize(self._min_side, self._min_side)
+        self.updateGeometry()
+
+    def height_for_width(self, w: int) -> int:
+        """Height this row wants at width `w` - the dial diameter."""
+        return max(self._min_side, int((w - self._GAPS) / 5.0))
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if ev.oldSize().width() != self.width():
+            self.updateGeometry()
+
+    def refresh(self, o) -> None:
+        self.asi.value = o.U
+        self.adi.pitch, self.adi.roll = o.theta_deg, o.phi_deg
+        self.alt.alt_ft, self.alt.alt_m = o.alt_ft, o.alt_m
+        self.hdg.heading = o.psi_deg
+        self.vsi.rate = o.hdot_ft_min
+        for g in self.gauges:
+            g.update()
+
+
+class GaugeOverlay(QWidget):
+    """Frameless, always-on-top window holding the gauge row.
+
+    For flying with X-Plane on the same screen: pop the gauges out, drag the
+    strip over the bottom of the X-Plane view, and the panel reads our model's
+    numbers rather than whatever X-Plane managed to derive.
+
+    Frameless means no title bar to drag, so the whole widget is the handle.
+    Esc, or closing it, docks the gauges back in the main window.
+    """
+
+    #: Semi-transparent so the scenery still shows through behind the dials.
+    OPACITY = 0.92
+    #: Width of the border band that resizes instead of moving. Also the
+    #: layout margin, so the band is the window's own territory rather than
+    #: part of a gauge.
+    EDGE = 8
+    #: Fixed so the chrome is a constant. The hint's natural height changes
+    #: with its text, which the strip shortens as it narrows - letting that
+    #: feed into the layout maths made the dials a few pixels wrong at some
+    #: widths and right at others.
+    HINT_H = 13
+    SPACING = 2
+
+    def __init__(self, on_close, parent=None):
+        super().__init__(parent, Qt.WindowType.Window
+                         | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint)
+        self._on_close = on_close
+        self._row: QWidget | None = None
+        self._drag_from = None
+        self._zone = ""
+        self._press_geom = None
+        self._press_global = None
+        self.setWindowTitle("AE4803 gauges")
+        self.setWindowOpacity(self.OPACITY)
+        self.setStyleSheet(
+            f"background: rgb({BG.red()},{BG.green()},{BG.blue()});")
+        # Needed for the hover cursor to change over the resize band without a
+        # button held down.
+        self.setMouseTracking(True)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(self.EDGE, self.EDGE, self.EDGE, 2)
+        lay.setSpacing(self.SPACING)
+        self.hint = QLabel()
+        self.hint.setFixedHeight(self.HINT_H)
+        self.hint.setFont(QFont("Segoe UI", 7))
+        self.hint.setStyleSheet(
+            f"color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});")
+        self.hint.setAlignment(Qt.AlignmentFlag.AlignRight)
+        # Ignored, or the hint's own text width becomes the window's minimum
+        # width - the full string is ~600 px at 7 pt, which stopped the strip
+        # shrinking anywhere near the size the dials can actually manage.
+        self.hint.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                QSizePolicy.Policy.Preferred)
+        self._body = QVBoxLayout()
+        lay.addLayout(self._body, 1)
+        lay.addWidget(self.hint)
+
+    def hold(self, row) -> None:
+        self._row = row
+        row.set_min_side(row.FLOATING_MIN_SIDE)
+        # Docked, the row reports a Fixed height so it cannot steal space from
+        # the readouts. Floated, that same Fixed height makes the row dictate
+        # the window's height from whatever width it happened to have a moment
+        # ago - which is the docked width right after a pop-out, forcing the
+        # window far taller than asked. Here the window height is computed
+        # (height_for_width), so let the row simply fill whatever it is given.
+        row.setSizePolicy(QSizePolicy.Policy.Expanding,
+                          QSizePolicy.Policy.Expanding)
+        self._body.addWidget(row)
+        # Children would otherwise swallow hover moves and the cursor would
+        # never change over the band.
+        for w in row.gauges:
+            w.setMouseTracking(True)
+        row.setMouseTracking(True)
+
+    def release(self):
+        """Hand the row back, restoring its docked floor and size policy."""
+        row = self._row
+        if row is not None:
+            row.set_min_side(row.DOCKED_MIN_SIDE)
+            row.setSizePolicy(QSizePolicy.Policy.Expanding,
+                              QSizePolicy.Policy.Fixed)
+        self._row = None
+        return row
+
+    # --- aspect -----------------------------------------------------------
+    def _chrome(self) -> tuple[int, int]:
+        """Space the window needs beyond the row: margins and the hint line.
+
+        Derived from the layout, NOT from (window size - row size). The row has
+        a fixed height, so if the window is ever a few pixels too tall that
+        slack shows up as "chrome", which makes the next height-for-width a few
+        pixels taller again - the strip grew about 30 px per resize session
+        before this was computed honestly.
+        """
+        # Constant, and deliberately NOT measured from current sizes: deriving
+        # it from (window - row) fed any momentary slack back into the next
+        # height-for-width, and the strip grew ~30 px every time it was
+        # resized. The row fills the body (see hold), so the chrome is just the
+        # margins, the spacing, and the hint line.
+        # The LAYOUT's margins, not the widget's - they are separate, and the
+        # widget's are zero here, which is how this came out 10 px short.
+        lay = self.layout()
+        m = lay.contentsMargins() if lay is not None else self.contentsMargins()
+        return (m.left() + m.right(),
+                m.top() + m.bottom() + self.SPACING + self.HINT_H)
+
+    def height_for_width(self, w: int) -> int:
+        """Window height that makes the strip exactly one dial tall.
+
+        The dials draw at side = min(w, h), so a window of any other height is
+        letterboxed - dead background above and below. Locking the aspect on
+        resize means the strip can only ever be the right shape.
+        """
+        if self._row is None:
+            return max(120, int(w / 5.0))
+        cw, ch = self._chrome()
+        return self._row.height_for_width(max(1, w - cw)) + ch
+
+    def min_width(self) -> int:
+        row_min = (self._row.FLOATING_MIN_SIDE * 5 + self._row._GAPS
+                   if self._row is not None else 500)
+        # Take the layout's word for it as well: if some child insists on more
+        # room, Qt will enforce that minimum whatever we compute here, and a
+        # set_strip_width that silently lands somewhere else is a bug.
+        lay = self.layout()
+        floor = lay.minimumSize().width() if lay is not None else 0
+        return max(row_min + self._chrome()[0], floor)
+
+    def set_strip_width(self, w: int) -> None:
+        w = max(self.min_width(), int(w))
+        h = self.height_for_width(w)
+        if self._row is not None:
+            # Let the row adopt the new width BEFORE resizing the window. Its
+            # vertical policy is Fixed, so the layout takes its height from the
+            # sizeHint it reports for whatever width it has right now - and
+            # straight after a pop-out that is still the wider docked width,
+            # which would force the window taller than asked for.
+            cw, ch = self._chrome()
+            self._row.resize(max(1, w - cw), max(1, h - ch))
+            self._row.updateGeometry()
+        self.resize(w, h)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        # Shorten the hint rather than let it clip when the strip is small.
+        w = self.width()
+        self.hint.setText(
+            "drag to move  ·  edges to resize  ·  wheel to scale  ·  Esc to dock"
+            if w >= 760 else
+            "drag · wheel to scale · Esc" if w >= 430 else "")
+
+    # --- move and resize, since there is no title bar or frame ------------
+    def _zone_at(self, pos) -> str:
+        x, y, w, h, m = pos.x(), pos.y(), self.width(), self.height(), self.EDGE
+        z = ""
+        if y <= m:
+            z += "t"
+        elif y >= h - m:
+            z += "b"
+        if x <= m:
+            z += "l"
+        elif x >= w - m:
+            z += "r"
+        return z
+
+    _CURSORS = {
+        "l": Qt.CursorShape.SizeHorCursor, "r": Qt.CursorShape.SizeHorCursor,
+        "t": Qt.CursorShape.SizeVerCursor, "b": Qt.CursorShape.SizeVerCursor,
+        "tl": Qt.CursorShape.SizeFDiagCursor, "br": Qt.CursorShape.SizeFDiagCursor,
+        "tr": Qt.CursorShape.SizeBDiagCursor, "bl": Qt.CursorShape.SizeBDiagCursor,
+    }
+
+    def mousePressEvent(self, ev):
+        if ev.button() != Qt.MouseButton.LeftButton:
+            return
+        self._zone = self._zone_at(ev.position().toPoint())
+        self._press_geom = self.geometry()
+        self._press_global = ev.globalPosition().toPoint()
+        if not self._zone:
+            self._drag_from = (self._press_global
+                               - self.frameGeometry().topLeft())
+        ev.accept()
+
+    def mouseMoveEvent(self, ev):
+        if not (ev.buttons() & Qt.MouseButton.LeftButton):
+            self.setCursor(self._CURSORS.get(self._zone_at(ev.position().toPoint()),
+                                             Qt.CursorShape.ArrowCursor))
+            return
+        if self._zone:
+            self._resize_to(ev.globalPosition().toPoint())
+        elif self._drag_from is not None:
+            self.move(ev.globalPosition().toPoint() - self._drag_from)
+        ev.accept()
+
+    def _resize_to(self, g) -> None:
+        start, z = self._press_geom, self._zone
+        dx = g.x() - self._press_global.x()
+        dy = g.y() - self._press_global.y()
+
+        if "r" in z:
+            width = start.width() + dx
+        elif "l" in z:
+            width = start.width() - dx
+        else:
+            # A pure top/bottom drag still scales the strip: height is not
+            # independent, so turn the vertical movement into a width.
+            dh = dy if "b" in z else -dy
+            width = start.width() + dh * 5
+
+        width = max(self.min_width(), width)
+        height = self.height_for_width(width)
+        # Anchor the edge the user is NOT dragging, so the strip grows away
+        # from the hand rather than sliding under it.
+        x = start.right() - width + 1 if "l" in z else start.x()
+        y = start.bottom() - height + 1 if "t" in z else start.y()
+        self.setGeometry(x, y, width, height)
+
+    def mouseReleaseEvent(self, ev):
+        self._drag_from = None
+        self._zone = ""
+
+    def wheelEvent(self, ev):
+        step = 1.1 if ev.angleDelta().y() > 0 else 1 / 1.1
+        self.set_strip_width(self.width() * step)
+        ev.accept()
+
+    def keyPressEvent(self, ev):
+        if ev.key() == Qt.Key.Key_Escape:
+            self.close()
+        elif ev.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+            self.set_strip_width(self.width() * 1.1)
+        elif ev.key() == Qt.Key.Key_Minus:
+            self.set_strip_width(self.width() / 1.1)
+        else:
+            super().keyPressEvent(ev)
+
+    def closeEvent(self, ev):
+        # Dock rather than destroy, or the gauges vanish with the window.
+        self._on_close()
+        super().closeEvent(ev)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, loop, joystick=None, xplane=None, logger=None,
                  on_quit=None, parent=None):
@@ -159,7 +491,16 @@ class MainWindow(QMainWindow):
         self._head = 0          # next write index
         self._count = 0
 
+        #: (text, ok) shown in the banner after a log dump; cleared on a timer
+        self._log_msg: tuple[str, bool] = ("", True)
+
         self._build()
+
+        self._log_msg_timer = QTimer(self)
+        self._log_msg_timer.setSingleShot(True)
+        self._log_msg_timer.timeout.connect(
+            lambda: setattr(self, "_log_msg", ("", True)))
+
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh)
         self.timer.start(int(1000.0 / GAUGE_RATE_HZ))
@@ -180,26 +521,29 @@ class MainWindow(QMainWindow):
         left = QVBoxLayout()
         left.setSpacing(8)
 
-        gauges = QGridLayout()
-        gauges.setSpacing(6)
-        self.asi = AirspeedIndicator()
-        self.adi = AttitudeIndicator()
-        self.alt = Altimeter()
-        self.hdg = HeadingIndicator()
-        self.vsi = ClimbIndicator()
-        gauges.addWidget(self.asi, 0, 0)
-        gauges.addWidget(self.adi, 0, 1)
-        gauges.addWidget(self.alt, 0, 2)
-        gauges.addWidget(self.hdg, 1, 0)
-        gauges.addWidget(self.vsi, 1, 1)
-        # Equal stretch, or the STATUS box's natural width inflates its column
-        # and the gauge above it balloons to match.
-        for c in range(3):
-            gauges.setColumnStretch(c, 1)
-        for r_ in range(2):
-            gauges.setRowStretch(r_, 1)
-        for g in (self.asi, self.adi, self.alt, self.hdg, self.vsi):
-            g.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        # The gauges live in their own container so popping them out can empty
+        # it without disturbing anything else in the column.
+        self.gauge_row = GaugeRow()
+        self.gauge_dock = QWidget()
+        dock = QVBoxLayout(self.gauge_dock)
+        dock.setContentsMargins(0, 0, 0, 0)
+        dock.addWidget(self.gauge_row)
+        self.gauge_placeholder = QLabel(
+            "gauges are in the pop-out window - close it, or press Esc there, "
+            "to dock them again")
+        self.gauge_placeholder.setFont(QFont("Segoe UI", 9))
+        self.gauge_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.gauge_placeholder.setStyleSheet(
+            f"color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});"
+            f"border:1px dashed #343a44; border-radius:4px; padding:18px;")
+        self.gauge_placeholder.setVisible(False)
+        dock.addWidget(self.gauge_placeholder)
+        # Stretch 0: the row caps its own height (see GaugeRow.resizeEvent), so
+        # the slack belongs to the readouts and charts below it.
+        left.addWidget(self.gauge_dock, 0)
+        self.overlay: GaugeOverlay | None = None
+        #: last floated position and size, restored on the next pop-out
+        self._overlay_geom = None
 
         status = QGroupBox("STATUS")
         sv = QVBoxLayout(status)
@@ -213,8 +557,6 @@ class MainWindow(QMainWindow):
             sv.addWidget(w)
         sv.addStretch(1)
         status.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
-        gauges.addWidget(status, 1, 2)
-        left.addLayout(gauges, 3)
 
         ro = QGroupBox("FLIGHT DATA")
         grid = QGridLayout(ro)
@@ -232,7 +574,23 @@ class MainWindow(QMainWindow):
             w = Readout(label, unit)
             self.readouts[key] = w
             grid.addWidget(w, i % 6, i // 6)
-        left.addWidget(ro, 1)
+        # Pack the readouts to the top. The gauge strip is a fixed height now,
+        # so this box absorbs all the slack in the column and without this the
+        # six rows drift apart across it.
+        grid.setRowStretch(6, 1)
+
+        # STATUS moved alongside FLIGHT DATA now that the gauges occupy a full
+        # row of their own and no longer leave a spare grid cell for it.
+        mid = QHBoxLayout()
+        mid.setSpacing(8)
+        mid.addWidget(ro, 3)
+        mid.addWidget(status, 1)
+        # Stretch 0 plus a spacer below: the gauge strip is a fixed height now,
+        # so something in this column has to absorb the slack. Letting these
+        # two boxes do it just draws a border around a lot of empty space, so
+        # give it to the spacer instead and let them be their natural size.
+        left.addLayout(mid, 0)
+        left.addStretch(1)
 
         # ---- controls ----
         ctrl = QGroupBox("CONTROLS")
@@ -254,11 +612,26 @@ class MainWindow(QMainWindow):
             "Re-fly from the initial condition (914 m, 45 m/s).\n"
             "Keeps any derivative edits; discards the flight recorded so far.")
         self.btn_restart.clicked.connect(self._restart)
+        self.btn_dump = QPushButton("Dump log")
+        self.btn_dump.setToolTip(
+            "Write everything recorded so far to flightlogs/ and KEEP FLYING.\n"
+            "The run is untouched - it keeps recording, and still writes its "
+            "own log at the end.")
+        self.btn_dump.clicked.connect(self._dump_log)
+        self.btn_popout = QPushButton("Pop out gauges")
+        self.btn_popout.setToolTip(
+            "Move the gauge strip into a frameless always-on-top window, to "
+            "drag over the X-Plane view.\n"
+            "Run X-Plane windowed or borderless - nothing can draw on top of "
+            "a true full-screen window.")
+        self.btn_popout.clicked.connect(self._toggle_overlay)
         self.btn_quit = QPushButton("Stop && save log")
         self.btn_quit.clicked.connect(self._quit)
         for w in (self.cb_wl, self.cb_ah, self.cb_stop):
             cl.addWidget(w)
         cl.addStretch(1)
+        cl.addWidget(self.btn_dump)
+        cl.addWidget(self.btn_popout)
         cl.addWidget(self.btn_restart)
         cl.addWidget(self.btn_pause)
         cl.addWidget(self.btn_quit)
@@ -290,13 +663,17 @@ class MainWindow(QMainWindow):
         self.right_tabs = QTabWidget()
         self.right_tabs.addTab(charts, "Strip charts")
 
-        # The physics may live in another process, so the panel gets its own
-        # Params for the display defaults - identical numbers, same .mat file.
+        # The physics may live in another process, so the panel generally needs
+        # its own Params for the display defaults. It must be loaded the SAME
+        # WAY the model was, or the 'sim_init' column is quietly wrong: the
+        # inertia tensor differs between inertia_mode settings, so a panel
+        # loaded at the default mode against a model built at another would
+        # show - and revert to - an I_xz the model never had.
         self.params_panel = None
         try:
             from ..params import Params
             from .params_panel import ParameterPanel
-            self.params_panel = ParameterPanel(Params.load(), self.loop)
+            self.params_panel = ParameterPanel(self._panel_params(), self.loop)
             self.right_tabs.addTab(self.params_panel, "Derivatives")
         except Exception as exc:                                  # pragma: no cover
             print(f"parameter panel unavailable: {exc}")
@@ -316,6 +693,64 @@ class MainWindow(QMainWindow):
                                                 pen=pg.mkPen("#d9534f", width=1,
                                                              style=Qt.PenStyle.DashLine)))
 
+    def pop_out_gauges(self) -> None:
+        """Move the gauge strip into the always-on-top overlay window."""
+        if self.overlay is not None:
+            self.overlay.raise_()
+            return
+        self.overlay = GaugeOverlay(on_close=self.dock_gauges)
+        self.overlay.hold(self.gauge_row)       # reparents the row
+        self.gauge_placeholder.setVisible(True)
+        self.btn_popout.setText("Dock gauges")
+        self.overlay.show()
+        # Where you put the strip over the X-Plane window is a fiddly thing to
+        # redo, so a dock/pop-out round trip restores it rather than throwing
+        # it away.
+        if self._overlay_geom is not None:
+            # Position, then width - the height follows from the width, and
+            # set_strip_width settles the row first so nothing forces it taller.
+            self.overlay.move(self._overlay_geom.topLeft())
+            self.overlay.set_strip_width(self._overlay_geom.width())
+        else:
+            self.overlay.set_strip_width(900)
+        self.overlay.raise_()
+
+    def dock_gauges(self) -> None:
+        """Put the strip back in the main window."""
+        if self.overlay is None:
+            return
+        self._overlay_geom = self.overlay.geometry()
+        row = self.overlay.release()
+        self.gauge_dock.layout().insertWidget(0, row)
+        self.gauge_placeholder.setVisible(False)
+        self.btn_popout.setText("Pop out gauges")
+        overlay, self.overlay = self.overlay, None
+        overlay.deleteLater()
+
+    def _toggle_overlay(self) -> None:
+        if self.overlay is None:
+            self.pop_out_gauges()
+        else:
+            self.overlay.close()        # closeEvent docks them
+
+    def _panel_params(self):
+        """Params for the derivative editor's 'sim_init' column.
+
+        Threaded physics: hand over the model's OWN params, so the column is
+        the model's values by construction rather than by coincidence.
+        Separate process: re-load the .mat with that run's inertia_mode.
+        """
+        from ..params import Params
+        model = getattr(self.loop, "model", None)
+        if model is not None and getattr(model, "p", None) is not None:
+            return model.p
+        cfg = getattr(self.loop, "cfg", None)
+        if isinstance(cfg, dict):
+            mode = cfg.get("model", {}).get("inertia_mode")
+            if mode:
+                return Params.load(inertia_mode=mode)
+        return Params.load()
+
     # --- interaction ------------------------------------------------------
     def _restart(self) -> None:
         self.loop.restart()
@@ -333,6 +768,34 @@ class MainWindow(QMainWindow):
         if self.loop.paused:
             self._toggle_pause()
 
+    def _dump_log(self) -> None:
+        """Write the log so far and keep flying."""
+        if not hasattr(self.loop, "dump_log"):
+            self._set_log_msg("this run cannot dump its log", ok=False)
+            return
+        self.loop.dump_log()
+        # The write happens on a worker thread in the physics process, so the
+        # answer arrives later, through poll_events().
+        self._set_log_msg("writing the flight log...", ok=True)
+
+    def _set_log_msg(self, text: str, ok: bool) -> None:
+        self._log_msg = (text, ok)
+        self._log_msg_timer.start(9000)
+
+    def _drain_events(self) -> None:
+        """Surface whatever the physics side has to say about log dumps."""
+        poll = getattr(self.loop, "poll_events", None)
+        if poll is None:
+            return
+        for kind, text in poll():
+            if kind == "log_saved":
+                path, n, t = (text.split("|") + ["?", "?"])[:3]
+                self._set_log_msg(
+                    f"flight log written: {path}   ({n} samples, "
+                    f"t = 0 to {t} s)   the run is still going", ok=True)
+            else:
+                self._set_log_msg(text, ok=False)
+
     def _toggle_pause(self) -> None:
         self.loop.paused = not self.loop.paused
         self.btn_pause.setText("Resume" if self.loop.paused else "Pause")
@@ -346,6 +809,10 @@ class MainWindow(QMainWindow):
         self.close()
 
     def closeEvent(self, event):
+        # The overlay is a top-level window; left open it can keep the Qt
+        # application alive after the main window has gone.
+        if self.overlay is not None:
+            self.overlay.close()
         self.loop.stop("window closed")
         if self.on_quit is not None:
             self.on_quit()
@@ -357,13 +824,7 @@ class MainWindow(QMainWindow):
         if o is None:
             return
 
-        self.asi.value = o.U
-        self.adi.pitch, self.adi.roll = o.theta_deg, o.phi_deg
-        self.alt.alt_ft, self.alt.alt_m = o.alt_ft, o.alt_m
-        self.hdg.heading = o.psi_deg
-        self.vsi.rate = o.hdot_ft_min
-        for g in (self.asi, self.adi, self.alt, self.hdg, self.vsi):
-            g.update()
+        self.gauge_row.refresh(o)
 
         from .gauges import V_AMBER, V_GREEN
         if V_GREEN[0] <= o.U <= V_GREEN[1]:
@@ -439,6 +900,8 @@ class MainWindow(QMainWindow):
             self._head = (i + 1) % self._cap
             self._count = min(self._count + 1, self._cap)
 
+        self._drain_events()
+
         msgs = []
         if self.joystick is not None and getattr(self.joystick, "watchdog", None) \
                 and self.joystick.watchdog.warnings:
@@ -456,9 +919,23 @@ class MainWindow(QMainWindow):
             msgs.append("AUTO-STOP triggered")
         if not self.loop.running and self.loop.stop_reason:
             msgs.append(self.loop.stop_reason)
+
+        log_msg, log_ok = self._log_msg
         if msgs:
-            self.banner.setText("  ⚠  " + "    |    ".join(msgs))
+            text = "  ⚠  " + "    |    ".join(msgs)
+            if log_msg:
+                text += "    |    " + log_msg
+            self.banner.setText(text)
             self.banner.setStyleSheet(
+                "background:#3a2a22; color:#e8a33c; border:1px solid #6a4a30;"
+                "border-radius:3px; padding:6px;")
+            self.banner.setVisible(True)
+        elif log_msg:
+            # A successful dump is good news, so do not dress it as a warning.
+            self.banner.setText(("  ✓  " if log_ok else "  ⚠  ") + log_msg)
+            self.banner.setStyleSheet(
+                "background:#1e3326; color:#6ecf8e; border:1px solid #2f6b45;"
+                "border-radius:3px; padding:6px;" if log_ok else
                 "background:#3a2a22; color:#e8a33c; border:1px solid #6a4a30;"
                 "border-radius:3px; padding:6px;")
             self.banner.setVisible(True)

@@ -95,10 +95,21 @@ send_instruments = true
 # It is re-asserted every 2 s (X-Plane drops it on a reposition or aircraft
 # reload) and released on exit, so the aircraft does not sit frozen afterwards.
 override_planepath = true
-# Not every cockpit dataref is writable - some are recomputed each frame and
-# ignore writes. Run `python tools/xplane_dref_probe.py` with X-Plane open to
-# measure which ones stick, then paste its output here to send only those.
-# Empty list = send them all.
+# Same idea for the engine (sim/operation/override/override_engines).
+#
+# REQUIRED for the tachometer and manifold gauge. Those two cockpit indicators
+# are read-only, but X-Plane derives them each frame from
+# sim/flightmodel/engine/ENGN_tacrad[0] and ENGN_MPR[0], which ARE writable -
+# so we write those and let X-Plane do the conversion. Without this override
+# its engine model recomputes them and the needles drift back.
+override_engines = true
+# Not every cockpit dataref is writable - most of sim/cockpit2/gauges/indicators
+# is recomputed each frame and silently ignores writes, and override_planepath
+# additionally freezes the systems pass that would derive them. See the measured
+# notes at the top of ae4803/xplane.py. Run
+#     python tools/xplane_dref_probe.py
+# with X-Plane open to re-measure on your build, then paste its output here to
+# send only what sticks. Empty list = send them all.
 instrument_allowlist = []
 
 [logging]

@@ -31,7 +31,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from ae4803.xplane import INSTRUMENT_DREFS, pack_dref  # noqa: E402
+from ae4803.xplane import (INSTRUMENT_DREFS, OVERRIDE_ENGINES,  # noqa: E402
+                           OVERRIDE_PLANEPATH, PROBE_READONLY, pack_dref)
 
 
 def rref_request(path: str, index: int, freq: int) -> bytes:
@@ -74,14 +75,37 @@ def main() -> int:
     ap.add_argument("--ip", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=49000)
     ap.add_argument("--settle", type=float, default=1.0)
+    ap.add_argument("--no-override", action="store_true",
+                    help="probe WITHOUT asserting the overrides (results will "
+                         "not reflect how the sender actually runs)")
+    ap.add_argument("--only-sent", action="store_true",
+                    help="probe only what the sender writes, skipping the "
+                         "known read-only datarefs kept for the record")
     args = ap.parse_args()
 
     dest = (args.ip, args.port)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("127.0.0.1", 0))          # loopback only: no firewall prompt
-    print(f"probing {args.ip}:{args.port} from local port {sock.getsockname()[1]}\n")
+    print(f"probing {args.ip}:{args.port} from local port {sock.getsockname()[1]}")
+
+    # Probe under the conditions the sender actually runs in. override_planepath
+    # changes the answers: it stops X-Plane integrating the aircraft, which is
+    # what lets the attitude writes stick, and it also freezes the systems pass
+    # that derives the cockpit indicators. Measuring without it measures a
+    # configuration nobody flies.
+    overrides = (OVERRIDE_PLANEPATH, OVERRIDE_ENGINES)
+    if not args.no_override:
+        for o in overrides:
+            for _ in range(3):
+                sock.sendto(pack_dref(o, 1.0), dest)
+                time.sleep(0.02)
+        print(f"asserted {', '.join(overrides)}")
+        time.sleep(0.4)
+    print()
 
     paths = [p for p, _, _ in INSTRUMENT_DREFS]
+    if not args.only_sent:
+        paths += [p for p in PROBE_READONLY if p not in paths]
 
     # subscribe to everything at 10 Hz
     for i, p in enumerate(paths):
@@ -115,22 +139,43 @@ def main() -> int:
     # unsubscribe
     for i, p in enumerate(paths):
         sock.sendto(rref_request(p, i, 0), dest)
+
+    # Hand the aircraft back, or it sits frozen in mid-air and the user has to
+    # restart X-Plane to fly it again.
+    if not args.no_override:
+        for o in overrides:
+            for _ in range(3):
+                sock.sendto(pack_dref(o, 0.0), dest)
+                time.sleep(0.02)
     sock.close()
 
-    print(f"{'dataref':<58}{'verdict':<10}{'before':>12}{'after':>12}")
-    print("-" * 92)
+    sent = {p for p, _, _ in INSTRUMENT_DREFS}
+    print(f"{'dataref':<58}{'verdict':<10}{'sent':<6}{'before':>12}{'after':>12}")
+    print("-" * 98)
     for p, verdict, before, after in results:
         b = f"{before:12.3f}" if before is not None else f"{'-':>12}"
         a = f"{after:12.3f}" if after is not None else f"{'-':>12}"
-        print(f"{p:<58}{verdict:<10}{b}{a}")
+        print(f"{p:<58}{verdict:<10}{'yes' if p in sent else '-':<6}{b}{a}")
 
     good = [p for p, v, _, _ in results if v == "WRITABLE"]
     print(f"\n{len(good)} of {len(paths)} datarefs are writable.")
+
+    # The interesting failure is not "nothing is writable", it is "something we
+    # SEND is not writable" - that is a gauge silently showing nothing.
+    dead = [p for p, v, _, _ in results if v != "WRITABLE" and p in sent]
+    if dead:
+        print(f"\nWARNING: {len(dead)} dataref(s) the sender writes are not "
+              f"writable on this build:")
+        for p in dead:
+            print(f"    {p}")
+        print("Those gauges will not move. Re-check ae4803/xplane.py.")
+
     if good:
         print("\nPaste into config/sim.toml under [xplane]:\n")
         print("instrument_allowlist = [")
         for p in good:
-            print(f'    "{p}",')
+            if p in sent:
+                print(f'    "{p}",')
         print("]")
     else:
         print("\nNone stuck. The aircraft's instruments are probably driven by "
