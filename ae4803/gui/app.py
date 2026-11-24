@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QSize, Qt, QTimer
-from PyQt6.QtGui import QFont
+from PyQt6.QtGui import QFont, QFontMetricsF
 from PyQt6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QGroupBox,
                              QHBoxLayout, QLabel, QMainWindow, QPushButton,
                              QScrollArea, QSizePolicy, QTabWidget, QVBoxLayout,
@@ -64,7 +64,13 @@ class Readout(QWidget):
         self.value.setStyleSheet(f"color: rgb({FG.red()},{FG.green()},{FG.blue()});")
         self.value.setAlignment(Qt.AlignmentFlag.AlignRight
                                 | Qt.AlignmentFlag.AlignVCenter)
-        self.value.setMinimumWidth(int(width * 7.5 * UI_SCALE))
+        # Measured from the actual font, not a per-character guess: at 24 pt
+        # the old `width * 7.5 * UI_SCALE` came up short and the longitude
+        # readout lost its MINUS SIGN off the left edge - a clipped sign is a
+        # wrong number, not an ugly one.
+        _fm = QFontMetricsF(self.value.font())
+        self.value.setMinimumWidth(
+            int(_fm.horizontalAdvance("-" + "0" * width)) + 6)
         self.unit = QLabel(unit)
         self.unit.setFont(QFont("Segoe UI", pt(8)))
         self.unit.setStyleSheet(f"color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});")
@@ -482,12 +488,26 @@ class MainWindow(QMainWindow):
         # derivative table both want width, and the previous
         # 1480x900 left them cramped.
         self.resize(1680, 1000)
+
+        # Measured, not guessed: how tall a group-box title actually is at the
+        # current font, so the box can leave room for it.
+        _tm = QFontMetricsF(QFont("Segoe UI", pt(9)))
+        self._title_h = int(_tm.height()) + 4
+        self._title_pad = max(6, int(_tm.height() * 0.35))
+
         self.setStyleSheet(
             f"QMainWindow, QWidget {{ background: rgb({BG.red()},{BG.green()},{BG.blue()}); }}"
+            # The title sits in the box's TOP MARGIN, so that margin has to be
+            # at least as tall as the title. It was a fixed 10 px, which was
+            # fine at 9 pt and clipped the title against the border and the
+            # first row once the text scaled up. Both the margin and the
+            # content's top padding follow the font now.
             f"QGroupBox {{ color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});"
-            f"  border: 1px solid #343a44; border-radius: 4px; margin-top: 10px;"
+            f"  border: 1px solid #343a44; border-radius: 4px;"
+            f"  margin-top: {self._title_h}px; padding-top: {self._title_pad}px;"
             f"  font-size: {pt(9)}pt; }}"
-            f"QGroupBox::title {{ subcontrol-origin: margin; left: 8px; padding: 0 4px; }}"
+            f"QGroupBox::title {{ subcontrol-origin: margin;"
+            f"  subcontrol-position: top left; left: 8px; padding: 0 6px; }}"
             f"QCheckBox, QPushButton {{ color: rgb({FG.red()},{FG.green()},{FG.blue()});"
             f"  font-size: {pt(9)}pt; }}"
             f"QPushButton {{ background:#2b303a; border:1px solid #434a56;"
