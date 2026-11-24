@@ -277,7 +277,19 @@ class ParameterPanel(QWidget):
             QTabBar::tab:!selected { color:#ffffff; }
             QTabBar::tab:hover { background:#353c48; }
             QTabWidget::pane { border:1px solid #343a44; top:-1px; }
-        """).replace("@FS@", str(pt(8))))
+            /* White indicator, matching the CONTROLS checkboxes. Styling
+               ::indicator stops Qt drawing the native tick, so checked
+               gets its own look rather than going blank. */
+            QCheckBox::indicator { width:@BOX@px; height:@BOX@px;
+                border:@RING@px solid #ffffff; border-radius:3px;
+                background:#ffffff; }
+            QCheckBox::indicator:unchecked:hover { border-color:#cfe4ff;
+                background:#cfe4ff; }
+            QCheckBox::indicator:checked { background:#2f7fd0; }
+            QCheckBox::indicator:checked:hover { background:#4596e4; }
+        """).replace("@FS@", str(pt(8)))
+         .replace("@BOX@", str(max(12, int(pt(9) * 0.7))))
+         .replace("@RING@", str(max(2, int(pt(9) * 0.7) // 6))))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(6, 6, 6, 6)

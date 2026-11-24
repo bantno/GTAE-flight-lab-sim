@@ -79,6 +79,9 @@ EXTRA_SIGNALS: tuple[tuple[str, str], ...] = (
     ("cmd_pitch", "cmd_pitch"),
     ("cmd_yaw", "cmd_yaw"),
     ("cmd_throttle", "cmd_throttle"),
+    ("trim_pitch", "trim_pitch"),
+    ("trim_roll", "trim_roll"),
+    ("trim_yaw", "trim_yaw"),
 )
 
 

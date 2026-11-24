@@ -285,6 +285,20 @@ class RealTimeLoop:
     def set_autostop(self, v: bool) -> None:
         self.model.autostop_cfg.enabled = bool(v)
 
+    def adjust_trim(self, axis: str, delta: float) -> float:
+        """Nudge one trim axis. Returns the value it settled at."""
+        return self.model.trim.adjust(axis, float(delta))
+
+    def set_trim(self, axis: str, value: float) -> float:
+        return self.model.trim.set(axis, float(value))
+
+    def reset_trim(self) -> None:
+        self.model.trim.reset()
+
+    @property
+    def trim(self):
+        return self.model.trim
+
     def restart(self) -> None:
         """Re-fly from the initial condition without tearing anything down.
 

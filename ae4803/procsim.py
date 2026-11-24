@@ -40,6 +40,7 @@ FIELDS: tuple[str, ...] = (
     "rpm", "manifold_pressure", "dpt", "power_kW",
     "cmd_roll", "cmd_pitch", "cmd_yaw", "cmd_throttle",
     "stick_lat", "stick_long", "pedal", "throttle_in",
+    "trim_pitch", "trim_roll", "trim_yaw",
     "Ve_0", "Ve_1", "Ve_2",
 )
 #: Loop status appended after the signal fields.
@@ -168,6 +169,12 @@ def _child_main(cfg: dict, args_dict: dict, shared, seq, cmd_q, res_q,
                     buf[IDX["restarts"]] = buf[IDX["restarts"]] + 1.0
                     buf[IDX["halted"]] = 0.0
                     buf[IDX["autostop"]] = 0.0
+                elif cmd == "trim":
+                    axis, delta = val
+                    if axis == "reset":
+                        model.trim.reset()
+                    else:
+                        model.trim.adjust(axis, delta)
                 elif cmd == "dump_log":
                     # Snapshot here (on the physics thread, between steps) and
                     # write on a worker, so the .mat compression never lands
@@ -349,6 +356,20 @@ class PhysicsProcess:
     def dump_log(self) -> None:
         """Write the log recorded so far, without stopping the run."""
         self._cmd_q.put(("dump_log", True))
+
+    def adjust_trim(self, axis: str, delta: float) -> None:
+        """Nudge one trim axis in the physics process."""
+        self._cmd_q.put(("trim", (str(axis), float(delta))))
+
+    def reset_trim(self) -> None:
+        self._cmd_q.put(("trim", ("reset", 0.0)))
+
+    @property
+    def trim(self):
+        """Live trim, read back from the child (pitch, roll, yaw)."""
+        v = self._fresh()
+        return (float(v[IDX["trim_pitch"]]), float(v[IDX["trim_roll"]]),
+                float(v[IDX["trim_yaw"]]))
 
     def poll_events(self) -> list[tuple[str, str]]:
         """Drain (kind, text) notifications the child has sent."""

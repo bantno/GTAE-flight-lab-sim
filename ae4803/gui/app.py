@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QSize, Qt, QTimer
-from PyQt6.QtGui import QFont, QFontMetricsF
+from PyQt6.QtGui import QFont, QFontMetricsF, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QGroupBox,
                              QHBoxLayout, QLabel, QMainWindow, QPushButton,
                              QScrollArea, QSizePolicy, QTabWidget, QVBoxLayout,
@@ -494,6 +494,12 @@ class MainWindow(QMainWindow):
         _tm = QFontMetricsF(QFont("Segoe UI", pt(9)))
         self._title_h = int(_tm.height()) + 4
         self._title_pad = max(6, int(_tm.height() * 0.35))
+        #: checkbox indicator side, kept in step with the label text
+        #: checkbox indicator side. Deliberately well under the text
+        #: height - at 0.8 of it the white squares were chunky enough
+        #: to dominate the row.
+        self._box = max(12, int(pt(9) * 0.7))
+        self._ring = max(2, self._box // 6)
 
         self.setStyleSheet(
             f"QMainWindow, QWidget {{ background: rgb({BG.red()},{BG.green()},{BG.blue()}); }}"
@@ -510,6 +516,23 @@ class MainWindow(QMainWindow):
             f"  subcontrol-position: top left; left: 8px; padding: 0 6px; }}"
             f"QCheckBox, QPushButton {{ color: rgb({FG.red()},{FG.green()},{FG.blue()});"
             f"  font-size: {pt(9)}pt; }}"
+            # White boxes: the default indicator is dark on a dark panel and
+            # all but invisible. Styling ::indicator at all makes Qt stop
+            # drawing the native tick, so the checked state needs its own
+            # look - a white ring round an accent centre, which also reads at
+            # a glance from across the desk.
+            # Same border WIDTH in both states, or the checked box is
+            # physically bigger than the unchecked ones and the row jumps
+            # as you tick it - Qt lays the CSS border outside the content.
+            f"QCheckBox::indicator {{ width:{self._box}px; height:{self._box}px;"
+            f"  border:{self._ring}px solid #ffffff; border-radius:3px;"
+            f"  background:#ffffff; }}"
+            f"QCheckBox::indicator:unchecked:hover {{ border-color:#cfe4ff;"
+            f"  background:#cfe4ff; }}"
+            f"QCheckBox::indicator:checked {{ background:#2f7fd0; }}"
+            f"QCheckBox::indicator:checked:hover {{ background:#4596e4; }}"
+            f"QCheckBox::indicator:disabled {{ background:#8c929b;"
+            f"  border-color:#8c929b; }}"
             f"QPushButton {{ background:#2b303a; border:1px solid #434a56;"
             f"  border-radius:3px; padding:5px 12px; }}"
             f"QPushButton:hover {{ background:#353c48; }}"
@@ -698,6 +721,61 @@ class MainWindow(QMainWindow):
         cl2.addWidget(self.btn_quit)
         left.addWidget(ctrl)
 
+        # ---- trim ----
+        # Trim offsets the stick, so it is a pilot control, not a model
+        # parameter - it belongs here rather than in the derivative editor.
+        trim = QGroupBox("TRIM")
+        tl = QGridLayout(trim)
+        tl.setHorizontalSpacing(10)
+        self.trim_readouts: dict[str, QLabel] = {}
+        #: (axis, label, what a POSITIVE step does, what a NEGATIVE step does)
+        spec_trim = [("pitch", "pitch", "nose up", "nose dn"),
+                     ("roll", "roll", "right", "left"),
+                     ("yaw", "yaw", "nose L", "nose R")]
+        for row, (axis, label, pos, neg) in enumerate(spec_trim):
+            name = QLabel(label)
+            name.setFont(QFont("Segoe UI", pt(9)))
+            name.setStyleSheet(
+                f"color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});")
+            tl.addWidget(name, row, 0)
+
+            down = QPushButton(neg)
+            up = QPushButton(pos)
+            for b, sign in ((down, -1.0), (up, +1.0)):
+                b.setAutoRepeat(True)          # hold it down to wind trim on
+                b.setAutoRepeatDelay(400)
+                b.setAutoRepeatInterval(90)
+                b.clicked.connect(
+                    lambda _, a=axis, sg=sign: self._nudge_trim(a, sg))
+            tl.addWidget(down, row, 1)
+            tl.addWidget(up, row, 2)
+
+            val = QLabel("0.00")
+            val.setFont(QFont("Consolas", pt(10), QFont.Weight.Bold))
+            val.setAlignment(Qt.AlignmentFlag.AlignRight
+                             | Qt.AlignmentFlag.AlignVCenter)
+            val.setMinimumWidth(int(QFontMetricsF(val.font())
+                                    .horizontalAdvance("-00.0 deg")) + 8)
+            self.trim_readouts[axis] = val
+            tl.addWidget(val, row, 3)
+
+        self.btn_trim_reset = QPushButton("Centre trim")
+        self.btn_trim_reset.setToolTip("Zero all three axes (Ctrl+0)")
+        self.btn_trim_reset.clicked.connect(self._reset_trim)
+        tl.addWidget(self.btn_trim_reset, len(spec_trim), 0, 1, 4)
+        tl.setColumnStretch(3, 1)
+        left.addWidget(trim)
+
+        # Hands stay on the keyboard while flying.
+        for keys, axis, sign in (("Ctrl+Up", "pitch", +1.0),
+                                 ("Ctrl+Down", "pitch", -1.0),
+                                 ("Ctrl+Right", "roll", +1.0),
+                                 ("Ctrl+Left", "roll", -1.0)):
+            sc = QShortcut(QKeySequence(keys), self)
+            sc.activated.connect(
+                lambda a=axis, sg=sign: self._nudge_trim(a, sg))
+        QShortcut(QKeySequence("Ctrl+0"), self).activated.connect(self._reset_trim)
+
         self.banner = QLabel("")
         self.banner.setFont(QFont("Segoe UI", pt(9), QFont.Weight.Bold))
         self.banner.setFrameShape(QFrame.Shape.NoFrame)
@@ -842,6 +920,30 @@ class MainWindow(QMainWindow):
         if self.loop.paused:
             self._toggle_pause()
 
+    #: One click of trim, in command units. 0.02 is 0.4 deg of elevator -
+    #: fine enough to settle on a speed, coarse enough to be quick.
+    TRIM_STEP = 0.02
+
+    def _nudge_trim(self, axis: str, sign: float) -> None:
+        self.loop.adjust_trim(axis, sign * self.TRIM_STEP)
+
+    def _reset_trim(self) -> None:
+        self.loop.reset_trim()
+
+    def _refresh_trim(self, o) -> None:
+        """Show trim as the surface offset it is worth, which is what a
+        student can compare against the elevator readout."""
+        from ..controls import AILERON_GAIN, ELEVATOR_GAIN, RUDDER_GAIN
+        for axis, gain in (("pitch", ELEVATOR_GAIN), ("roll", AILERON_GAIN),
+                           ("yaw", RUDDER_GAIN)):
+            v = getattr(o, f"trim_{axis}", 0.0)
+            lbl = self.trim_readouts[axis]
+            # + 0.0 turns IEEE negative zero back into zero: 0.0 * -20
+            # formats as "-0.0", which reads like a real trim setting.
+            lbl.setText(f"{v * gain + 0.0:+.1f} deg")
+            c = FG if abs(v) > 1e-9 else DIM
+            lbl.setStyleSheet(f"color: rgb({c.red()},{c.green()},{c.blue()});")
+
     def _dump_log(self) -> None:
         """Write the log so far and keep flying."""
         if not hasattr(self.loop, "dump_log"):
@@ -902,6 +1004,7 @@ class MainWindow(QMainWindow):
             return
 
         self.gauge_row.refresh(o)
+        self._refresh_trim(o)
 
         from .gauges import V_AMBER, V_GREEN
         if V_GREEN[0] <= o.U <= V_GREEN[1]:
