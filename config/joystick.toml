@@ -13,7 +13,7 @@
 # ---------------------------------------------------------------------------
 
 [meta]
-revision = "2026-11-15 rig measurement"
+revision = "2026-11-23 throttle sense corrected"
 
 # --- Roll: Warthog stick, X axis -------------------------------------------
 [controls.roll]
@@ -38,12 +38,16 @@ deadband_upper = 0.01
 output = "bipolar"
 
 # --- Throttle: Warthog throttle, RIGHT lever -------------------------------
-# Measured full travel on this rig: about -1.0 (idle stop) to +1.0 (full).
-# unipolar + invert=false maps -1 -> 0.0 (idle) and +1 -> 1.0 (full).
+# Measured full travel on this rig: the lever reads about -1.0 FORWARD (full
+# power) and +1.0 AFT (idle stop) - the opposite way round to the earlier note
+# here, which is why the throttle read 0 at full forward.
+#
+# unipolar + invert=true maps forward (-1) -> 1.0 (full power) and aft (+1) ->
+# 0.0 (idle), which is what the model wants: cmd_throttle is 0..1.
 [controls.throttle]
 device  = "Throttle - HOTAS Warthog"
 axis    = 2
-invert  = false
+invert  = true
 raw_min = -1.0
 raw_max = 1.0
 deadband_lower = 0.0       # no dead zone on throttle in the Simulink model
@@ -80,8 +84,16 @@ output = "bipolar"
 # Only axes that have already moved this session are watched, so an untouched
 # control is never flagged. A deliberately parked throttle cannot be told apart
 # from a dead one, hence the long window.
+# The stale-axis watchdog warns when one control sits bit-for-bit frozen while
+# others are being worked - the historical TARGET throttle fault. It is OFF:
+# a control parked deliberately (throttle set and left, feet off the pedals) is
+# indistinguishable from a dead one, so it fires on normal flying, and a
+# warning that cries wolf is worse than none.
+#
+# Set enabled = true to bring it back if an axis is ever suspected of dropping
+# out; the thresholds below are what it would use.
 [stale_check]
-enabled = true
+enabled = false
 motion_threshold = 0.002
 freeze_seconds = 25.0
 repeat_warning_seconds = 60.0
