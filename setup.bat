@@ -96,8 +96,32 @@ for %%C in ("%USERPROFILE%\miniconda3\Scripts\conda.exe" ^
 )
 
 if defined CONDA (
-  echo  Creating Python 3.12 environment with conda...
-  "%CONDA%" create -p "%VENV%" python=3.12 -y
+  REM  conda-forge, explicitly, with Anaconda's own channels overridden off.
+  REM
+  REM  Two reasons, both of which bite on a fresh machine:
+  REM   * conda now REFUSES to use repo.anaconda.com until its Terms of
+  REM     Service have been accepted, and fails with CondaToSNonInteractive-
+  REM     Error. A setup script cannot accept a licence agreement on the
+  REM     student's behalf, and should not try.
+  REM   * Anaconda's default channels carry commercial-use terms that a
+  REM     university generally does not want to rely on. conda-forge is
+  REM     community-run and has neither problem.
+  echo  Creating Python 3.12 environment with conda ^(conda-forge^)...
+  "%CONDA%" create -p "%VENV%" python=3.12 -y --override-channels -c conda-forge
+  if errorlevel 1 (
+    echo.
+    echo  conda could not build the environment.
+    echo.
+    echo  If it complained about Terms of Service, you can either accept
+    echo  Anaconda's and re-run this script:
+    echo.
+    echo      conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main
+    echo.
+    echo  or skip conda entirely - install plain Python 3.12 and re-run:
+    echo.
+    echo      winget install --scope user Python.Python.3.12
+    echo.
+  )
 ) else (
   REM  venv clones the base version, so check it before building something
   REM  that cannot install the packages. Failing here with an explanation
