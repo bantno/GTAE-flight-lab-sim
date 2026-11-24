@@ -24,7 +24,7 @@ from __future__ import annotations
 import multiprocessing as mp
 import queue
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -87,6 +87,8 @@ class ChildResult:
     xplane_errors: int
     joystick_warnings: list
     timing_notes: list
+    #: every log segment written this run, in order
+    log_segments: list = field(default_factory=list)
 
 
 def _child_main(cfg: dict, args_dict: dict, shared, seq, cmd_q, res_q,
@@ -201,22 +203,24 @@ def _child_main(cfg: dict, args_dict: dict, shared, seq, cmd_q, res_q,
 
     buf[IDX["running"]] = 0.0
 
-    log_path = None
+    # Write whatever is still buffered as the run's last segment. Earlier
+    # segments are already on disk (autosave, or the Dump log button), so this
+    # is the remainder, not the whole flight.
     if logger is not None and logger.n_samples:
-        logger.tuning_log = loop.tuning_log
-        # unique_log_name, not save()'s default: a mid-flight dump taken in the
-        # same second as the end of the run would otherwise share this name and
-        # be silently overwritten by it.
-        from ae4803.flightlog import unique_log_name
-        log_path = str(logger.save(
-            filename=unique_log_name(logger.log_dir),
-            metadata={
-                "rate_hz": loop.cfg.rate_hz,
-                "stopReason": loop.stop_reason or "",
-                "inertiaMode": cfg.get("model", {}).get("inertia_mode",
-                                                        "simulink"),
-                "paramChangeCount": float(len(loop.tuning_log)),
-            }))
+        seg = logger.take_segment()
+        seg.tuning_log = loop.tuning_log
+        path = seg.save(filename=seg.segment_filename(), metadata={
+            "rate_hz": loop.cfg.rate_hz,
+            "stopReason": loop.stop_reason or "",
+            "inertiaMode": cfg.get("model", {}).get("inertia_mode", "simulink"),
+            "segment": float(seg.segment_index),
+            "segmentFinal": 1.0,
+            "segmentStartTime": float(seg.first_time),
+            "segmentEndTime": float(seg.last_time),
+            "paramChangeCount": float(len(loop.tuning_log)),
+        })
+        loop.log_paths.append(str(path))
+    log_path = loop.log_paths[-1] if loop.log_paths else None
     warnings = list(getattr(source, "watchdog", None).warnings) \
         if getattr(source, "watchdog", None) else []
     packets = sender.packets_sent if sender else 0
@@ -230,6 +234,7 @@ def _child_main(cfg: dict, args_dict: dict, shared, seq, cmd_q, res_q,
         stats_text=loop.stats.format() if loop.stats.steps else "(no steps)",
         stop_reason=loop.stop_reason,
         log_path=log_path,
+        log_segments=list(loop.log_paths),
         xplane_packets=packets,
         xplane_errors=errors,
         joystick_warnings=warnings,

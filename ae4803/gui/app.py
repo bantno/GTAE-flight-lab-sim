@@ -13,6 +13,7 @@ cannot stall the sim.
 from __future__ import annotations
 
 import collections
+from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
@@ -20,11 +21,12 @@ from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QGroupBox,
                              QHBoxLayout, QLabel, QMainWindow, QPushButton,
-                             QSizePolicy, QTabWidget, QVBoxLayout, QWidget)
+                             QScrollArea, QSizePolicy, QTabWidget, QVBoxLayout,
+                             QWidget)
 
 from .gauges import (AirspeedIndicator, Altimeter, AttitudeIndicator,
                      ClimbIndicator, HeadingIndicator, ACCENT, AMBER, BG,
-                     DIM, FG, GREEN, RED)
+                     DIM, FG, GREEN, RED, UI_SCALE, pt)
 
 pg.setConfigOption("background", (22, 24, 28))
 pg.setConfigOption("foreground", (170, 176, 186))
@@ -52,21 +54,21 @@ class Readout(QWidget):
     def __init__(self, label: str, unit: str = "", width: int = 9, parent=None):
         super().__init__(parent)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(6, 1, 6, 1)
+        lay.setContentsMargins(8, 3, 8, 3)
         lay.setSpacing(6)
         self.name = QLabel(label)
         self.name.setStyleSheet(f"color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});")
-        self.name.setFont(QFont("Segoe UI", 9))
+        self.name.setFont(QFont("Segoe UI", pt(9)))
         self.value = QLabel("-")
-        self.value.setFont(QFont("Consolas", 11, QFont.Weight.Bold))
+        self.value.setFont(QFont("Consolas", pt(11), QFont.Weight.Bold))
         self.value.setStyleSheet(f"color: rgb({FG.red()},{FG.green()},{FG.blue()});")
         self.value.setAlignment(Qt.AlignmentFlag.AlignRight
                                 | Qt.AlignmentFlag.AlignVCenter)
-        self.value.setMinimumWidth(width * 9)
+        self.value.setMinimumWidth(int(width * 7.5 * UI_SCALE))
         self.unit = QLabel(unit)
-        self.unit.setFont(QFont("Segoe UI", 8))
+        self.unit.setFont(QFont("Segoe UI", pt(8)))
         self.unit.setStyleSheet(f"color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});")
-        self.unit.setMinimumWidth(38)
+        self.unit.setMinimumWidth(int(32 * UI_SCALE))
         lay.addWidget(self.name)
         lay.addStretch(1)
         lay.addWidget(self.value)
@@ -79,9 +81,18 @@ class Readout(QWidget):
 
 
 class StripChart(pg.PlotWidget):
+    #: Charts are read from across a desk while flying, so everything here is
+    #: a size up from Qt's defaults: bigger title, bigger tick labels, thicker
+    #: traces, and a floor tall enough that five of them still have room to
+    #: show a shape rather than a smear.
+    TITLE_PT = f"{pt(9)}pt"
+    LEGEND_PT = f"{pt(7)}pt"
+    TICK_PT = pt(7)
+    MIN_HEIGHT = int(120 * UI_SCALE)
+
     def __init__(self, title: str, channels: list[str], y_range=None, parent=None):
         super().__init__(parent)
-        self.setTitle(title, color="#aab0ba", size="9pt")
+        self.setTitle(title, color="#c3c9d4", size=self.TITLE_PT)
         self.showGrid(x=True, y=True, alpha=0.22)
         self.setMouseEnabled(x=False, y=False)
         self.setMenuEnabled(False)
@@ -91,12 +102,18 @@ class StripChart(pg.PlotWidget):
             self._autoscale = False
         else:
             self._autoscale = True
-        self.addLegend(offset=(6, 4), labelTextSize="7pt")
+        self.addLegend(offset=(6, 4), labelTextSize=self.LEGEND_PT)
+        tick_font = QFont("Segoe UI", self.TICK_PT)
+        for side in ("left", "bottom"):
+            ax = self.getAxis(side)
+            ax.setStyle(tickFont=tick_font, tickTextOffset=6)
+            ax.setTextPen("#aab0ba")
+        self.getAxis("left").setWidth(int(44 * UI_SCALE))
         self.curves = {}
         for i, ch in enumerate(channels):
             self.curves[ch] = self.plot(
-                pen=pg.mkPen(CURVE_COLORS[i % len(CURVE_COLORS)], width=1.5), name=ch)
-        self.setMinimumHeight(120)
+                pen=pg.mkPen(CURVE_COLORS[i % len(CURVE_COLORS)], width=2.0), name=ch)
+        self.setMinimumHeight(self.MIN_HEIGHT)
 
     def update_data(self, t: np.ndarray, data: dict[str, np.ndarray]) -> None:
         if len(t) == 0:
@@ -137,6 +154,9 @@ class GaugeRow(QWidget):
             g.setSizePolicy(QSizePolicy.Policy.Expanding,
                             QSizePolicy.Policy.Expanding)
             lay.addWidget(g, 1)
+        # Apply our floor to the children too - each Instrument sets its own
+        # 150 px minimum, which would otherwise win.
+        self.set_min_side(self._min_side)
 
     #: Layout spacing between the five dials, total.
     _GAPS = 6 * 4
@@ -144,7 +164,11 @@ class GaugeRow(QWidget):
     #: default; floated it is relaxed, because over the X-Plane view a small
     #: unobtrusive strip is often what you want and every dial scales its ticks
     #: and captions off the radius anyway (with a 7 pt font floor).
-    DOCKED_MIN_SIDE = 150
+    #: 120, not the Instrument class's own 150: five of those put a 774 px
+    #: floor under the left column and so under the whole window, which is
+    #: more than a 1366-wide laptop can show. The dials read fine smaller -
+    #: floated they go to 92.
+    DOCKED_MIN_SIDE = 120
     FLOATING_MIN_SIDE = 92
 
     @property
@@ -244,7 +268,7 @@ class GaugeOverlay(QWidget):
         lay.setSpacing(self.SPACING)
         self.hint = QLabel()
         self.hint.setFixedHeight(self.HINT_H)
-        self.hint.setFont(QFont("Segoe UI", 7))
+        self.hint.setFont(QFont("Segoe UI", pt(7)))
         self.hint.setStyleSheet(
             f"color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});")
         self.hint.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -454,15 +478,18 @@ class MainWindow(QMainWindow):
         self.on_quit = on_quit
 
         self.setWindowTitle("AE4803 Flight Simulator - Python")
-        self.resize(1480, 900)
+        # Roomy by default: five strip charts and a 7-column
+        # derivative table both want width, and the previous
+        # 1480x900 left them cramped.
+        self.resize(1680, 1000)
         self.setStyleSheet(
             f"QMainWindow, QWidget {{ background: rgb({BG.red()},{BG.green()},{BG.blue()}); }}"
             f"QGroupBox {{ color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});"
             f"  border: 1px solid #343a44; border-radius: 4px; margin-top: 10px;"
-            f"  font-size: 9pt; }}"
+            f"  font-size: {pt(9)}pt; }}"
             f"QGroupBox::title {{ subcontrol-origin: margin; left: 8px; padding: 0 4px; }}"
             f"QCheckBox, QPushButton {{ color: rgb({FG.red()},{FG.green()},{FG.blue()});"
-            f"  font-size: 9pt; }}"
+            f"  font-size: {pt(9)}pt; }}"
             f"QPushButton {{ background:#2b303a; border:1px solid #434a56;"
             f"  border-radius:3px; padding:5px 12px; }}"
             f"QPushButton:hover {{ background:#353c48; }}"
@@ -474,7 +501,7 @@ class MainWindow(QMainWindow):
             f"  padding:6px 16px; margin-right:2px;"
             f"  border:1px solid #434a56; border-bottom:none;"
             f"  border-top-left-radius:3px; border-top-right-radius:3px;"
-            f"  font-size:9pt; }}"
+            f"  font-size:{pt(9)}pt; }}"
             f"QTabBar::tab:selected {{ background:#3d4756; color:#ffffff;"
             f"  border-color:#5a6578; }}"
             f"QTabBar::tab:!selected {{ color:#ffffff; }}"
@@ -531,7 +558,7 @@ class MainWindow(QMainWindow):
         self.gauge_placeholder = QLabel(
             "gauges are in the pop-out window - close it, or press Esc there, "
             "to dock them again")
-        self.gauge_placeholder.setFont(QFont("Segoe UI", 9))
+        self.gauge_placeholder.setFont(QFont("Segoe UI", pt(9)))
         self.gauge_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.gauge_placeholder.setStyleSheet(
             f"color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});"
@@ -573,18 +600,20 @@ class MainWindow(QMainWindow):
         for i, (key, label, unit) in enumerate(spec):
             w = Readout(label, unit)
             self.readouts[key] = w
-            grid.addWidget(w, i % 6, i // 6)
-        # Pack the readouts to the top. The gauge strip is a fixed height now,
-        # so this box absorbs all the slack in the column and without this the
-        # six rows drift apart across it.
-        grid.setRowStretch(6, 1)
+            grid.addWidget(w, i % 9, i // 9)
+        # Two columns of nine, not three of six: at the larger font three
+        # columns demanded 973 px, which pushed the window's minimum width to
+        # 2054 - wider than a 1920x1080 screen. Nine rows also fill the column
+        # the fixed-height gauge strip no longer uses.
+        grid.setRowStretch(9, 1)
 
         # STATUS moved alongside FLIGHT DATA now that the gauges occupy a full
         # row of their own and no longer leave a spare grid cell for it.
-        mid = QHBoxLayout()
+        # Stacked, not side by side: together they wanted 962 px of width.
+        mid = QVBoxLayout()
         mid.setSpacing(8)
-        mid.addWidget(ro, 3)
-        mid.addWidget(status, 1)
+        mid.addWidget(ro)
+        mid.addWidget(status)
         # Stretch 0 plus a spacer below: the gauge strip is a fixed height now,
         # so something in this column has to absorb the slack. Letting these
         # two boxes do it just draws a border around a lot of empty space, so
@@ -593,8 +622,18 @@ class MainWindow(QMainWindow):
         left.addStretch(1)
 
         # ---- controls ----
+        # Two rows, not one. Three checkboxes and five buttons side by side
+        # need 1260 px, which by itself pushed the window's minimum width past
+        # what a 1920x1080 screen can show. Stacking them halves that.
         ctrl = QGroupBox("CONTROLS")
-        cl = QHBoxLayout(ctrl)
+        ctrl_rows = QVBoxLayout(ctrl)
+        ctrl_rows.setSpacing(6)
+        cl_top = QHBoxLayout()
+        cl = QHBoxLayout()
+        cl2 = QHBoxLayout()
+        ctrl_rows.addLayout(cl_top)
+        ctrl_rows.addLayout(cl)
+        ctrl_rows.addLayout(cl2)
         flags = self.loop.initial_flags
         self.cb_wl = QCheckBox("Wing leveler")
         self.cb_ah = QCheckBox("Altitude hold")
@@ -618,38 +657,40 @@ class MainWindow(QMainWindow):
             "The run is untouched - it keeps recording, and still writes its "
             "own log at the end.")
         self.btn_dump.clicked.connect(self._dump_log)
-        self.btn_popout = QPushButton("Pop out gauges")
+        self.btn_popout = QPushButton("Pop out")
         self.btn_popout.setToolTip(
             "Move the gauge strip into a frameless always-on-top window, to "
             "drag over the X-Plane view.\n"
             "Run X-Plane windowed or borderless - nothing can draw on top of "
             "a true full-screen window.")
         self.btn_popout.clicked.connect(self._toggle_overlay)
-        self.btn_quit = QPushButton("Stop && save log")
+        self.btn_quit = QPushButton("Stop && save")
         self.btn_quit.clicked.connect(self._quit)
         for w in (self.cb_wl, self.cb_ah, self.cb_stop):
-            cl.addWidget(w)
+            cl_top.addWidget(w)
+        cl_top.addStretch(1)
         cl.addStretch(1)
         cl.addWidget(self.btn_dump)
         cl.addWidget(self.btn_popout)
         cl.addWidget(self.btn_restart)
-        cl.addWidget(self.btn_pause)
-        cl.addWidget(self.btn_quit)
+        cl2.addStretch(1)
+        cl2.addWidget(self.btn_pause)
+        cl2.addWidget(self.btn_quit)
         left.addWidget(ctrl)
 
         self.banner = QLabel("")
-        self.banner.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        self.banner.setFont(QFont("Segoe UI", pt(9), QFont.Weight.Bold))
         self.banner.setFrameShape(QFrame.Shape.NoFrame)
         self.banner.setVisible(False)
         left.addWidget(self.banner)
 
-        root.addLayout(left, 5)
+        root.addLayout(left, 4)
 
         # ---- right: strip charts / derivative editor ----
         charts = QWidget()
         right = QVBoxLayout(charts)
         right.setContentsMargins(0, 0, 0, 0)
-        right.setSpacing(6)
+        right.setSpacing(8)
         self.ch_att = StripChart("attitude & flow angles  [deg]",
                                  ["phi", "theta", "alpha", "beta"], (-30, 30))
         self.ch_cmd = StripChart("pilot commands  [-1..1]",
@@ -660,8 +701,18 @@ class MainWindow(QMainWindow):
         for c in (self.ch_att, self.ch_cmd, self.ch_spd, self.ch_alt, self.ch_rate):
             right.addWidget(c)
 
+        # The charts have a minimum height each, so five of them can want more
+        # room than the window has. Scrolling keeps them legible instead of
+        # squashing them to slivers when the window is short.
+        chart_scroll = QScrollArea()
+        chart_scroll.setWidget(charts)
+        chart_scroll.setWidgetResizable(True)
+        chart_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        chart_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
         self.right_tabs = QTabWidget()
-        self.right_tabs.addTab(charts, "Strip charts")
+        self.right_tabs.addTab(chart_scroll, "Strip charts")
 
         # The physics may live in another process, so the panel generally needs
         # its own Params for the display defaults. It must be loaded the SAME
@@ -677,7 +728,10 @@ class MainWindow(QMainWindow):
             self.right_tabs.addTab(self.params_panel, "Derivatives")
         except Exception as exc:                                  # pragma: no cover
             print(f"parameter panel unavailable: {exc}")
-        root.addWidget(self.right_tabs, 4)
+        # 4:5 rather than 5:4 - the charts and the derivative table are
+        # what you actually read; the gauge strip is fixed height and can
+        # be popped out entirely.
+        root.addWidget(self.right_tabs, 5)
 
         # Airspeed validity bands drawn onto the strip chart too.
         from .gauges import V_AMBER, V_GREEN, V_STOP_HIGH, V_STOP_LOW
@@ -789,10 +843,13 @@ class MainWindow(QMainWindow):
             return
         for kind, text in poll():
             if kind == "log_saved":
-                path, n, t = (text.split("|") + ["?", "?"])[:3]
+                parts = (text.split("|") + ["?"] * 6)[:6]
+                path, n, t0, t1, seg, auto = parts
+                how = "autosaved" if auto == "1" else "written"
                 self._set_log_msg(
-                    f"flight log written: {path}   ({n} samples, "
-                    f"t = 0 to {t} s)   the run is still going", ok=True)
+                    f"log segment {seg} {how}: {Path(path).name}   "
+                    f"({n} samples, t = {t0} to {t1} s)   "
+                    f"the run is still going", ok=True)
             else:
                 self._set_log_msg(text, ok=False)
 

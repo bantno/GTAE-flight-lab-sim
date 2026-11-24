@@ -100,6 +100,7 @@ def build(cfg: dict, args) -> tuple:
             params_mat=(REPO / "data" / "sim_init.mat"
                         if lg.get("include_parameters", True) else None),
             decimate=int(lg.get("decimate", 4)),
+            autosave_seconds=float(lg.get("autosave_seconds", 300.0)),
         )
 
     sender = None
@@ -147,16 +148,27 @@ def finish(loop, source, logger, sender, cfg) -> None:
             print(f"    - {w}")
     source.close()
     if logger is not None and logger.n_samples:
-        from ae4803.flightlog import unique_log_name
-        logger.tuning_log = loop.tuning_log
-        # Unique, or a mid-flight dump from the same second is overwritten.
-        path = logger.save(filename=unique_log_name(logger.log_dir), metadata={
+        # The remainder, not the whole flight: autosave may already have
+        # written earlier segments.
+        seg = logger.take_segment()
+        seg.tuning_log = loop.tuning_log
+        path = seg.save(filename=seg.segment_filename(), metadata={
             "rate_hz": loop.cfg.rate_hz,
             "stopReason": loop.stop_reason or "",
             "inertiaMode": cfg.get("model", {}).get("inertia_mode", "simulink"),
+            "segment": float(seg.segment_index),
+            "segmentFinal": 1.0,
+            "segmentStartTime": float(seg.first_time),
+            "segmentEndTime": float(seg.last_time),
             "paramChangeCount": float(len(loop.tuning_log)),
         })
-        print(f"  flight log      : {path}  ({logger.n_samples} samples)")
+        loop.log_paths.append(str(path))
+        print(f"  flight log      : {path}  ({seg.n_samples} samples)")
+    if len(loop.log_paths) > 1:
+        print(f"  log segments    : {len(loop.log_paths)} files, "
+              f"{Path(loop.log_paths[0]).name} .. {Path(loop.log_paths[-1]).name}")
+        print(f"                    load the run with "
+              f"matlab/load_pysim_run.m, or concatenate on t")
 
 
 def main() -> int:

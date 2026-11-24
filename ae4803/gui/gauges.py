@@ -21,6 +21,26 @@ from PyQt6.QtWidgets import QWidget
 
 MPS_TO_KTS = 1.943845249222
 
+#: Two knobs for the size of every piece of text in the GUI. Everything in
+#: app.py and params_panel.py sizes its fonts through `pt()`, so these are the
+#: only numbers to change.
+#:
+#: MIN_PT is a hard floor - nothing in the interface is smaller than this, so
+#: the secondary labels (units, axis ticks, legends) are readable rather than
+#: merely present. UI_SCALE then multiplies the relative sizes above it, so the
+#: hierarchy survives: a readout value still reads bigger than its label.
+#:
+#: These cost window width. At MIN_PT = 20 the window will not fit on a
+#: 1920x1080 screen - see the note in app.py's MainWindow. Drop to about 1.45
+#: with MIN_PT 7 if it ever has to run on a laptop.
+MIN_PT = 20
+UI_SCALE = 2.2
+
+
+def pt(base: float) -> int:
+    """Scaled point size, never below MIN_PT."""
+    return max(MIN_PT, int(round(base * UI_SCALE)))
+
 # --- model validity bands, in m/s ----------------------------------------
 #: Trim / design point of the coefficient set.
 V_DESIGN = 45.0
@@ -120,17 +140,30 @@ class Instrument(QWidget):
 
 
 class AirspeedIndicator(Instrument):
-    """Airspeed dial in m/s, with model-validity bands and a kts readout."""
+    """Airspeed dial in KNOTS, with model-validity bands and an m/s readout.
 
-    V_MIN, V_MAX = 0.0, 90.0
+    Knots throughout, which is both the usual instrument and what the Simulink
+    Airspeed Indicator block uses (Limits [40 130] kts). `value` stays in m/s,
+    because that is the unit the model works in and what the rest of the GUI
+    hands over; the conversion happens here, at the point of display.
+    """
+
+    #: Dial range, KNOTS. 180 covers the model's 90 m/s ceiling (175 kt).
+    V_MIN, V_MAX = 0.0, 180.0
     A_MIN, A_MAX = 30.0, 330.0          # sweep, degrees clockwise from 12 o'clock
+    #: Labelled every MAJOR knots, ticked every MINOR.
+    MAJOR, MINOR = 20.0, 10.0
 
     def __init__(self, parent=None):
         super().__init__("AIRSPEED", parent)
-        self.value = 0.0                 # m/s
+        self.value = 0.0                 # m/s - converted for display
 
-    def _angle(self, v: float) -> float:
-        v = min(max(v, self.V_MIN), self.V_MAX)
+    @property
+    def knots(self) -> float:
+        return self.value * MPS_TO_KTS
+
+    def _angle(self, v_kt: float) -> float:
+        v = min(max(v_kt, self.V_MIN), self.V_MAX)
         f = (v - self.V_MIN) / (self.V_MAX - self.V_MIN)
         return self.A_MIN + f * (self.A_MAX - self.A_MIN)
 
@@ -149,26 +182,29 @@ class AirspeedIndicator(Instrument):
             span = int(-(a1 - a0) * 16)
             p.drawArc(rect, start, span)
 
-        arc(self.V_MIN, V_AMBER[0], RED, 0.085, 0.86)
-        arc(V_AMBER[0], V_GREEN[0], AMBER, 0.085, 0.86)
-        arc(V_GREEN[0], V_GREEN[1], GREEN, 0.085, 0.86)
-        arc(V_GREEN[1], V_AMBER[1], AMBER, 0.085, 0.86)
-        arc(V_AMBER[1], self.V_MAX, RED, 0.085, 0.86)
+        # The validity bands are defined in m/s (they are properties of the
+        # coefficient fit, not of the instrument), so convert as they are drawn.
+        kt = MPS_TO_KTS
+        arc(self.V_MIN, V_AMBER[0] * kt, RED, 0.085, 0.86)
+        arc(V_AMBER[0] * kt, V_GREEN[0] * kt, AMBER, 0.085, 0.86)
+        arc(V_GREEN[0] * kt, V_GREEN[1] * kt, GREEN, 0.085, 0.86)
+        arc(V_GREEN[1] * kt, V_AMBER[1] * kt, AMBER, 0.085, 0.86)
+        arc(V_AMBER[1] * kt, self.V_MAX, RED, 0.085, 0.86)
 
-        # auto-stop limit ticks
-        for v in (V_STOP_LOW, V_STOP_HIGH):
+        # auto-stop limit ticks (40 and 140 kts)
+        for v in (V_STOP_LOW * kt, V_STOP_HIGH * kt):
             a = math.radians(self._angle(v) - 90.0)
             p.setPen(QPen(RED, max(2.0, 0.025 * r)))
             p.drawLine(QPointF(cx + 0.72 * r * math.cos(a), cy + 0.72 * r * math.sin(a)),
                        QPointF(cx + 0.95 * r * math.cos(a), cy + 0.95 * r * math.sin(a)))
 
-        # ticks and numbers every 10 m/s
+        # ticks every 10 kt, numbered every 20
         f = QFont("Segoe UI", max(6, int(r * 0.11)))
         p.setFont(f)
         v = self.V_MIN
         while v <= self.V_MAX + 1e-9:
             a = math.radians(self._angle(v) - 90.0)
-            major = (abs(v % 10.0) < 1e-9)
+            major = (abs(v % self.MAJOR) < 1e-9)
             r0 = 0.72 if major else 0.78
             p.setPen(QPen(FG if major else DIM, max(1.0, (0.018 if major else 0.01) * r)))
             p.drawLine(QPointF(cx + r0 * r * math.cos(a), cy + r0 * r * math.sin(a)),
@@ -179,21 +215,21 @@ class AirspeedIndicator(Instrument):
                 p.setPen(QPen(FG))
                 p.drawText(QRectF(tx - 0.16 * r, ty - 0.11 * r, 0.32 * r, 0.22 * r),
                            Qt.AlignmentFlag.AlignCenter, f"{int(v)}")
-            v += 5.0
+            v += self.MINOR
 
-        # design-point bug at 45 m/s
-        a = math.radians(self._angle(V_DESIGN) - 90.0)
+        # design-point bug at 45 m/s (87.5 kt)
+        a = math.radians(self._angle(V_DESIGN * kt) - 90.0)
         p.setPen(QPen(ACCENT, max(2.0, 0.03 * r)))
         p.drawLine(QPointF(cx + 0.84 * r * math.cos(a), cy + 0.84 * r * math.sin(a)),
                    QPointF(cx + 0.97 * r * math.cos(a), cy + 0.97 * r * math.sin(a)))
 
-        self._needle(p, cx, cy, r, self._angle(self.value), 0.68, 0.028, FG)
+        self._needle(p, cx, cy, r, self._angle(self.knots), 0.68, 0.028, FG)
         p.setBrush(QBrush(FG))
         p.setPen(Qt.PenStyle.NoPen)
         p.drawEllipse(QPointF(cx, cy), r * 0.05, r * 0.05)
 
-        self._caption(p, f"{self.value:.1f} m/s",
-                      f"{self.value * MPS_TO_KTS:.1f} kt   AIRSPEED")
+        self._caption(p, f"{self.knots:.0f} kt",
+                      f"{self.value:.1f} m/s   AIRSPEED")
         p.end()
 
 
@@ -342,9 +378,28 @@ class HeadingIndicator(Instrument):
 
 
 class ClimbIndicator(Instrument):
-    """Vertical speed, ft/min. MaximumRate 4000, matching the Simulink block."""
+    """Vertical speed, ft/min, laid out as a real VSI.
 
-    MAX_RATE = 4000.0
+    Standard instrument: ZERO at the 9 o'clock position, climb sweeping UP
+    (clockwise, over the top), descent DOWN, +/-2000 ft/min full scale with a
+    gap at 3 o'clock where the two ends of the scale would meet.
+
+    The previous version had `90 + (v/MAX)*150`, which put zero at 3 o'clock
+    and drove the needle DOWNWARD as the aircraft climbed - rotated a quarter
+    turn and inverted. Nobody who has looked at a VSI could read it.
+
+    The Simulink Climb Rate Indicator block is set to MaximumRate 4000, but a
+    light-aircraft VSI is +/-2000 and that is what this now shows. Nothing is
+    lost by it: beyond full scale the needle pegs exactly as the real
+    instrument does, and the numeric readout underneath stays exact.
+    """
+
+    MAX_RATE = 2000.0
+    #: Degrees of sweep from zero to each end. 150 leaves the classic gap
+    #: around 3 o'clock between the +full and -full ends.
+    SWEEP = 150.0
+    #: Zero at 9 o'clock (angles here run clockwise from 12).
+    A_ZERO = 270.0
 
     def __init__(self, parent=None):
         super().__init__("VERT SPEED", parent)
@@ -352,7 +407,7 @@ class ClimbIndicator(Instrument):
 
     def _angle(self, v: float) -> float:
         v = min(max(v, -self.MAX_RATE), self.MAX_RATE)
-        return 90.0 + (v / self.MAX_RATE) * 150.0
+        return self.A_ZERO + (v / self.MAX_RATE) * self.SWEEP
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -360,7 +415,7 @@ class ClimbIndicator(Instrument):
         cx, cy, r = self._dial(p)
 
         p.setFont(QFont("Segoe UI", max(6, int(r * 0.12))))
-        step = 500.0
+        step = 250.0
         v = -self.MAX_RATE
         while v <= self.MAX_RATE + 1e-9:
             a = math.radians(self._angle(v) - 90.0)
@@ -376,12 +431,21 @@ class ClimbIndicator(Instrument):
                            Qt.AlignmentFlag.AlignCenter, f"{int(abs(v) // 1000)}")
             v += step
 
-        col = FG if abs(self.rate) < 2000 else AMBER
+        # UP / DOWN, as the instrument is marked. With a symmetric scale the
+        # numbers alone do not say which half is which.
+        p.setFont(QFont("Segoe UI", max(6, int(r * 0.11))))
+        p.setPen(QPen(DIM))
+        p.drawText(QRectF(cx - 0.52 * r, cy - 0.42 * r, 0.40 * r, 0.22 * r),
+                   Qt.AlignmentFlag.AlignCenter, "UP")
+        p.drawText(QRectF(cx - 0.52 * r, cy + 0.22 * r, 0.40 * r, 0.22 * r),
+                   Qt.AlignmentFlag.AlignCenter, "DN")
+
+        pegged = abs(self.rate) >= self.MAX_RATE
+        col = AMBER if pegged else FG
         self._needle(p, cx, cy, r, self._angle(self.rate), 0.68, 0.024, col)
         p.setBrush(QBrush(FG)); p.setPen(Qt.PenStyle.NoPen)
         p.drawEllipse(QPointF(cx, cy), r * 0.05, r * 0.05)
 
         self._caption(p, f"{self.rate:+,.0f}", "ft/min   VERTICAL SPEED",
-                      color=FG if abs(self.rate) < 2000 else AMBER)
-        
+                      color=col)
         p.end()

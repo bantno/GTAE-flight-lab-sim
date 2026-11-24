@@ -37,7 +37,6 @@ import numpy as np
 
 from . import tuning
 from .controls import PilotCommands
-from .flightlog import unique_log_name
 
 
 # --- Windows timing helpers (all per-user, no admin) ----------------------
@@ -239,6 +238,10 @@ class RealTimeLoop:
         #: notifications for whoever is driving the UI
         self._events: "queue.Queue" = queue.Queue()
         self._dumps = 0
+        #: every log segment this run has written, in order
+        self.log_paths: list[str] = []
+        self._writers = 0
+        self._last_autosave = 0.0
 
     # --- control ----------------------------------------------------------
     def start(self) -> None:
@@ -310,6 +313,7 @@ class RealTimeLoop:
 
         if self.logger is not None:
             self.logger.reset()
+        self._last_autosave = 0.0
         with self._lock:
             self._snapshot = None
 
@@ -342,45 +346,78 @@ class RealTimeLoop:
                 return out
 
     def dump_log(self) -> None:
-        """Write the flight log recorded so far WITHOUT stopping the run.
+        """Write the flight recorded so far WITHOUT stopping the run.
 
-        Two hops, deliberately. The snapshot has to happen on the physics
+        Two hops, deliberately. The segment has to be taken on the physics
         thread so it cannot catch `record` midway through a sample; the .mat
-        write must NOT, because compressing a few hundred thousand samples
-        takes far longer than the 5 ms step budget and every step of it would
-        be an overrun. So: snapshot between steps, then hand the copy to a
-        throwaway writer thread and carry on flying.
+        write must NOT, because compressing it takes far longer than the 5 ms
+        step budget and every step of it would be an overrun. So: take the
+        segment between steps, then hand it to a throwaway writer thread and
+        carry on flying.
         """
         self.post(self._dump_on_thread)
 
-    def _dump_on_thread(self, _loop=None) -> None:
+    def _dump_on_thread(self, _loop=None, automatic: bool = False) -> None:
         if self.logger is None:
-            self._emit("log_error", "logging is disabled for this run")
+            if not automatic:
+                self._emit("log_error", "logging is disabled for this run")
             return
         if not self.logger.n_samples:
-            self._emit("log_error", "nothing recorded yet")
+            if not automatic:
+                self._emit("log_error", "nothing new to write")
             return
-        clone = self.logger.snapshot()                  # on the physics thread
-        clone.tuning_log = tuning.TuningLog(list(self.tuning_log.entries))
-        t_now, n = self.sim_time, clone.n_samples
+
+        # Segmented: this EMPTIES the buffer, which is the whole point - the
+        # files tile the flight and RAM does not grow for the length of it.
+        seg = self.logger.take_segment()                # on the physics thread
+        seg.tuning_log = tuning.TuningLog(list(self.tuning_log.entries))
         self._dumps += 1
+        t_end, n = self.sim_time, seg.n_samples
+        t_start = seg.first_time
         meta = {"rate_hz": self.cfg.rate_hz,
-                "stopReason": "mid-flight dump (the run continued)",
-                "midFlightDump": 1.0,
-                "dumpIndex": float(self._dumps),
-                "simTimeAtDump": float(t_now),
-                "paramChangeCount": float(len(clone.tuning_log))}
+                "stopReason": "segment written in flight (the run continued)",
+                "segment": float(seg.segment_index),
+                "segmentAutomatic": 1.0 if automatic else 0.0,
+                "segmentStartTime": float(t_start),
+                "segmentEndTime": float(t_end),
+                "paramChangeCount": float(len(seg.tuning_log))}
+        self._last_autosave = self.sim_time
 
         def write():
             try:
-                path = clone.save(filename=unique_log_name(clone.log_dir),
-                                  metadata=meta)
-                self._emit("log_saved", f"{path}|{n}|{t_now:.1f}")
+                path = seg.save(filename=seg.segment_filename(), metadata=meta)
+                with self._lock:
+                    self.log_paths.append(str(path))
+                self._emit("log_saved",
+                           f"{path}|{n}|{t_start:.1f}|{t_end:.1f}|"
+                           f"{seg.segment_index}|{1 if automatic else 0}")
             except Exception as exc:                      # pragma: no cover
                 self._emit("log_error", f"could not write the log: {exc}")
+            finally:
+                with self._lock:
+                    self._writers -= 1
 
+        with self._lock:
+            self._writers += 1
         threading.Thread(target=write, name="ae4803-logdump",
                          daemon=True).start()
+
+    def _maybe_autosave(self) -> None:
+        """Write a segment every `autosave_seconds` of sim time.
+
+        Called once per step, so it has to be nearly free: a float compare,
+        and only then anything else. Skipped while a writer is still going,
+        rather than stacking threads - the samples simply ride along into the
+        next segment.
+        """
+        lg = self.logger
+        if lg is None or lg.autosave_seconds <= 0.0:
+            return
+        if self.sim_time - self._last_autosave < lg.autosave_seconds:
+            return
+        if self._writers:
+            return
+        self._dump_on_thread(automatic=True)
 
     @property
     def param_changes(self) -> int:
@@ -455,6 +492,7 @@ class RealTimeLoop:
 
                 if self.logger is not None:
                     self.logger.record(out)
+                    self._maybe_autosave()
                 if self.xplane is not None:
                     self.xplane.send(out, begin)
                 if self.on_step is not None:

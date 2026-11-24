@@ -35,7 +35,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QCheckBox, QDoubleSpinBox,
                              QTabWidget, QVBoxLayout, QWidget)
 
 from .. import tuning
-from .gauges import ACCENT, AMBER, DIM, FG, GREEN, RED
+from .gauges import ACCENT, AMBER, DIM, FG, GREEN, RED, UI_SCALE, pt
 
 COL_NAME, COL_DEFAULT, COL_VALUE, COL_SCALE, COL_UNITS = range(5)
 #: applied to the model, and differs from sim_init.mat
@@ -85,14 +85,14 @@ class _Table(QTableWidget):
             self.applied[key] = val
 
             name = QTableWidgetItem(t.label)
-            name.setFont(QFont("Consolas", 9))
+            name.setFont(QFont("Consolas", pt(9)))
             if t.description:
                 name.setToolTip(t.description)
             self.setItem(row, COL_NAME, name)
 
             d = QTableWidgetItem(f"{val:.6g}")
             d.setForeground(DIM)
-            d.setFont(QFont("Consolas", 9))
+            d.setFont(QFont("Consolas", pt(9)))
             d.setFlags(Qt.ItemFlag.ItemIsEnabled)
             self.setItem(row, COL_DEFAULT, d)
 
@@ -110,8 +110,8 @@ class _Table(QTableWidget):
             # -7.78 pushed -7 and then -7.7 through the model on the way.
             # Now it emits once, when the edit is committed.
             spin.setKeyboardTracking(False)
-            spin.setFont(QFont("Consolas", 9))
-            spin.setMinimumWidth(130)
+            spin.setFont(QFont("Consolas", pt(9)))
+            spin.setMinimumWidth(int(92 * UI_SCALE))
             spin.valueChanged.connect(
                 lambda v, k=key: self._on_value(k, v))
             self.setCellWidget(row, COL_VALUE, spin)
@@ -122,8 +122,8 @@ class _Table(QTableWidget):
             scale.setRange(-10.0, 10.0)
             scale.setSingleStep(0.1)
             scale.setValue(1.0)
-            scale.setFont(QFont("Consolas", 9))
-            scale.setMinimumWidth(90)
+            scale.setFont(QFont("Consolas", pt(9)))
+            scale.setMinimumWidth(int(60 * UI_SCALE))
             scale.setKeyboardTracking(False)
             scale.setToolTip("Multiplier on the sim_init value - 0.5 halves it")
             scale.valueChanged.connect(
@@ -249,20 +249,20 @@ class ParameterPanel(QWidget):
         # The window-level stylesheet paints everything dark but says nothing
         # about these widget classes, so without this the spin boxes render
         # dark-on-dark and the inactive tabs vanish.
-        self.setStyleSheet("""
+        self.setStyleSheet(("""
             QTableWidget { background:#1b1e23; alternate-background-color:#1b1e23;
                            color:#e2e6ec; gridline-color:#2e333c;
                            selection-background-color:#2d3a4a; border:none; }
             QHeaderView::section { background:#242931; color:#8a92a0;
-                                   padding:4px 6px; border:0px;
-                                   border-bottom:1px solid #343a44; font-size:8pt; }
-            QTableWidget::item { padding:2px 6px; }
+                                   padding:7px 8px; border:0px;
+                                   border-bottom:1px solid #343a44; font-size:@FS@pt; }
+            QTableWidget::item { padding:6px 8px; }
             QDoubleSpinBox { background:#12151a; color:#e2e6ec;
                              border:1px solid #3a414c; border-radius:3px;
                              padding:2px 4px; selection-background-color:#2d3a4a; }
             QDoubleSpinBox:focus { border:1px solid #68b4ff; }
             QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
-                background:#242931; border:0px; width:14px; }
+                background:#242931; border:0px; width:18px; }
             QDoubleSpinBox::up-arrow { image:none; border-left:4px solid transparent;
                 border-right:4px solid transparent; border-bottom:5px solid #8a92a0; }
             QDoubleSpinBox::down-arrow { image:none; border-left:4px solid transparent;
@@ -270,14 +270,14 @@ class ParameterPanel(QWidget):
             QLineEdit { background:#12151a; color:#e2e6ec;
                         border:1px solid #3a414c; border-radius:3px; padding:3px 6px; }
             QTabBar::tab { background:#2b303a; color:#ffffff;
-                           padding:6px 12px; border:1px solid #434a56;
-                           border-bottom:none; font-size:8pt; }
+                           padding:8px 16px; border:1px solid #434a56;
+                           border-bottom:none; font-size:@FS@pt; }
             QTabBar::tab:selected { background:#3d4756; color:#ffffff;
                                     border-color:#5a6578; }
             QTabBar::tab:!selected { color:#ffffff; }
             QTabBar::tab:hover { background:#353c48; }
             QTabWidget::pane { border:1px solid #343a44; top:-1px; }
-        """)
+        """).replace("@FS@", str(pt(8))))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(6, 6, 6, 6)
@@ -291,18 +291,19 @@ class ParameterPanel(QWidget):
         bar.addWidget(self.btn_pause)
 
         self.lbl_state = QLabel("running")
-        self.lbl_state.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        self.lbl_state.setFont(QFont("Segoe UI", pt(9), QFont.Weight.Bold))
         bar.addWidget(self.lbl_state)
         bar.addStretch(1)
 
         self.search = QLineEdit()
         self.search.setPlaceholderText("filter...")
-        self.search.setMaximumWidth(160)
+        self.search.setMinimumWidth(80)
+        self.search.setMaximumWidth(int(130 * UI_SCALE))
         self.search.textChanged.connect(self._filter)
         bar.addWidget(self.search)
 
         self.btn_apply = QPushButton("Update params")
-        self.btn_apply.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        self.btn_apply.setFont(QFont("Segoe UI", pt(9), QFont.Weight.Bold))
         self.btn_apply.setToolTip(
             "Push every staged edit into the model, running or paused.\n"
             "With nothing staged, force-re-pushes every value that differs "
@@ -311,7 +312,7 @@ class ParameterPanel(QWidget):
         self.btn_apply.clicked.connect(self._apply_pending)
         bar.addWidget(self.btn_apply)
 
-        self.btn_revert = QPushButton("Revert all")
+        self.btn_revert = QPushButton("Revert")
         self.btn_revert.setToolTip(
             "Put every value back to sim_init.mat and push immediately.")
         self.btn_revert.clicked.connect(self._revert_all)
@@ -325,8 +326,9 @@ class ParameterPanel(QWidget):
         self._sc_apply2 = QShortcut(QKeySequence("Ctrl+Enter"), self)
         self._sc_apply2.activated.connect(self._apply_pending)
 
-        self.cb_live = QCheckBox(
-            "Apply each edit the instant I type it (no Update needed)")
+        # Short label, long tooltip: spelled out, this ran to 976 px and
+        # single-handedly set the panel's minimum width.
+        self.cb_live = QCheckBox("Apply edits instantly")
         self.cb_live.setChecked(False)
         self.cb_live.setToolTip(
             "Off (recommended): edits are staged until you press Update "
@@ -338,6 +340,11 @@ class ParameterPanel(QWidget):
 
         # --- tabs ---
         self.tabs = QTabWidget()
+        # Seven tabs at this font make the panel's minimum width the sum
+        # of all of them. Scroll buttons let it be narrower than that.
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.tabBar().setExpanding(False)
+        self.tabs.tabBar().setUsesScrollButtons(True)
         self.tables: list[_Table] = []
         #: tab labels without the staged-edit suffix, parallel to self.tables
         self._tab_titles: list[str] = []
@@ -364,7 +371,7 @@ class ParameterPanel(QWidget):
 
         self.status = QLabel("")
         self.status.setWordWrap(True)
-        self.status.setFont(QFont("Segoe UI", 8))
+        self.status.setFont(QFont("Segoe UI", pt(8)))
         self.status.setStyleSheet(f"color: rgb({DIM.red()},{DIM.green()},{DIM.blue()});")
         root.addWidget(self.status)
 
