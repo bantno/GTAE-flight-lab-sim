@@ -150,8 +150,8 @@ INSTRUMENT_DREFS: tuple[tuple[str, str, float], ...] = ATTITUDE_DREFS + (
 #:
 #: Without this, X-Plane's physics keeps running underneath and fights every
 #: value we send - the attitude indicator twitches toward our number and snaps
-#: back. With it, X-Plane becomes a pure visualiser, which is what we want: our
-#: model is the authority on how the aeroplane flies.
+#: back. With it, X-Plane becomes a pure visualizer, which is what we want: our
+#: model is the authority on how the airplane flies.
 OVERRIDE_PLANEPATH = "sim/operation/override/override_planepath[0]"
 
 #: Stops X-Plane's engine model recomputing the tachometer and manifold
@@ -213,7 +213,7 @@ def pack_legacy_string(phi_deg: float, theta_deg: float, psi_deg: float,
     """The older SendPositionOrientationToXPlaneOverUDP.m message.
 
     MATLAB builds it with num2str(x, DIGITSPREC), which is %.{digits}g, joined
-    by single spaces, in the order phi theta psi lat lon alt (degrees, metres).
+    by single spaces, in the order phi theta psi lat lon alt (degrees, meters).
     """
     def fmt(x: float) -> str:
         return f"{float(x):.{int(digits)}g}"
@@ -302,7 +302,7 @@ class XPlaneSender:
                              out.psi_deg, out.theta_deg, out.phi_deg,
                              self.cfg.aircraft_index))
         if self.cfg.send_datarefs:
-            # The model feeds X-Plane the normalised stick positions, not the
+            # The model feeds X-Plane the normalized stick positions, not the
             # surface angles (mask: "flight stick inputs ... as signed ratios").
             self._send(pack_dref(DREF_ROLL, out.cmd_roll))
             self._send(pack_dref(DREF_PITCH, out.cmd_pitch))

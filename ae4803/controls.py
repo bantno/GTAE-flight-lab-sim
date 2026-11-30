@@ -80,7 +80,7 @@ def flap_command_to_deg(cmd: float) -> float:
 
 @dataclass
 class PilotCommands:
-    """Normalised pilot commands, as produced by the Joystick subsystem."""
+    """Normalized pilot commands, as produced by the Joystick subsystem."""
     roll: float = 0.0       # command_roll_joystick,    -1..1
     pitch: float = 0.0      # command_pitch_joystick,   -1..1
     yaw: float = 0.0        # command_yaw_joystick,     -1..1
@@ -91,7 +91,7 @@ class PilotCommands:
 class TrimState:
     """Pilot trim, in COMMAND units - the same -1..1 as the stick.
 
-    A trim tab moves where the stick has to sit for zero force, so modelling
+    A trim tab moves where the stick has to sit for zero force, so modeling
     it as an offset added to the pilot's command is both the simplest and the
     most faithful thing here: the sum saturates at +/-1 exactly as the stick
     does, so you cannot trim past full deflection, and the surface offset
@@ -102,7 +102,7 @@ class TrimState:
     the command outright, so trim on that axis correctly does nothing while it
     is engaged, and reappears when it is switched off.
 
-    Sign conventions follow the commands, so in terms of what the aeroplane
+    Sign conventions follow the commands, so in terms of what the airplane
     does:
         pitch > 0  nose up          (elevator gain is -20 deg)
         roll  > 0  right wing down  (aileron gain is -15 deg)

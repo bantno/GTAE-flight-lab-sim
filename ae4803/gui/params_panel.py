@@ -163,7 +163,7 @@ class _Table(QTableWidget):
         self.changed.emit(key, float(value))
 
     def _mark(self, key: str) -> None:
-        """Three states, three colours: clean, staged, applied-and-modified."""
+        """Three states, three colors: clean, staged, applied-and-modified."""
         row = self.keys.index(key)
         value = self._spins[key].value()
         staged = abs(value - self.applied[key]) > 1e-12
@@ -397,7 +397,7 @@ class ParameterPanel(QWidget):
         self._apply_btn_pending: tuple[int, ...] = ()
         self._refresh_status()
 
-    # --- behaviour --------------------------------------------------------
+    # --- behavior --------------------------------------------------------
     def _toggle_pause(self, on: bool) -> None:
         self.loop.paused = bool(on)
         self.btn_pause.setText("Resume" if on else "Pause")

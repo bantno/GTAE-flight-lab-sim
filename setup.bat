@@ -101,7 +101,7 @@ if defined CONDA (
   REM  Two reasons, both of which bite on a fresh machine:
   REM   * conda now REFUSES to use repo.anaconda.com until its Terms of
   REM     Service have been accepted, and fails with CondaToSNonInteractive-
-  REM     Error. A setup script cannot accept a licence agreement on the
+  REM     Error. A setup script cannot accept a license agreement on the
   REM     student's behalf, and should not try.
   REM   * Anaconda's default channels carry commercial-use terms that a
   REM     university generally does not want to rely on. conda-forge is

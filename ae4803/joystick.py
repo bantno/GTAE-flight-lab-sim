@@ -46,7 +46,7 @@ class AxisSpec:
     axis_minus: int | None = None
 
     def scale(self, raw: float) -> float:
-        """Raw SDL value -> normalised command, with dead zone applied."""
+        """Raw SDL value -> normalized command, with dead zone applied."""
         if self.invert:
             raw = -raw
             lo, hi = -self.raw_max, -self.raw_min
@@ -201,7 +201,7 @@ class JoystickReader:
         found = []
         for i in range(pygame.joystick.get_count()):
             js = pygame.joystick.Joystick(i)
-            # Joystick.init() is deprecated in pygame-ce (objects self-initialise)
+            # Joystick.init() is deprecated in pygame-ce (objects self-initialize)
             # but is still required by upstream pygame. Call it only if harmless.
             if hasattr(js, "get_init") and not js.get_init():
                 js.init()

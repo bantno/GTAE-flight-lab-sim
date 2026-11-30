@@ -22,7 +22,7 @@ BAR_W = 25
 
 
 def bar(v: float) -> str:
-    """-1..1 to a centred bar."""
+    """-1..1 to a centered bar."""
     v = max(-1.0, min(1.0, v))
     mid = BAR_W // 2
     pos = int(round((v + 1.0) / 2.0 * (BAR_W - 1)))

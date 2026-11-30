@@ -28,7 +28,7 @@ These differ from the description I was given. Each was verified directly.
 
 ---
 
-## 2. Two genuine modelling errors in the `.slx`
+## 2. Two genuine modeling errors in the `.slx`
 
 ### 2.1 The inertia matrix is not a valid inertia tensor
 
@@ -122,7 +122,7 @@ state.Inertia{:,:} = [5787.969 0 117.64;0 6928.93 0;-117.64 0 11578.329];
 
 That is the Beaver's tensor to the last decimal — and it is exactly, digit for
 digit, the matrix in `AE4803Sim.slx`. Somebody pasted the Beaver's inertia into
-an unrelated aeroplane, updated the mass, and left the inertia alone. A
+an unrelated airplane, updated the mass, and left the inertia alone. A
 convention does not propagate like that; a copied constant does.
 
 For contrast, `astC182.m` in the same folder is `diag(948, 1346, 1967)` —
@@ -337,7 +337,7 @@ hardware check and set `invert` in `config/joystick.toml` accordingly.
 ```
 b'VEHX0'            5 B   fifth byte is ASCII '0' (0x30), NOT a NUL
 uint32 index        4 B   0 = user aircraft
-double lat,lon,alt 24 B   degrees, degrees, metres
+double lat,lon,alt 24 B   degrees, degrees, meters
 float  psi,the,phi 12 B   heading, pitch, roll — degrees
                    ----
                    45 B   little-endian, tightly packed

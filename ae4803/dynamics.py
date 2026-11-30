@@ -64,7 +64,7 @@ def quat_from_euler(eul: np.ndarray) -> np.ndarray:
 
 
 def quat_rate(q: np.ndarray, omega: np.ndarray, k_quat: float = 1.0) -> np.ndarray:
-    """Quaternion derivative with the block's normalisation feedback term.
+    """Quaternion derivative with the block's normalization feedback term.
 
     qdot = -1/2 * [[ 0,  p,  q,  r],
                    [-p,  0, -r,  q],

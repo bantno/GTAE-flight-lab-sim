@@ -4,7 +4,7 @@ Why this works at all: nothing in the model is precomputed. `FlightModel`
 reads `params.aero.<coeff>` and `params.geom.<...>` fresh inside every
 derivative evaluation, and `Geometry.inertia_inv` is a property that inverts
 on demand. So assigning a new value takes effect on the very next RK4 stage -
-no re-initialisation, no restart, no state reset.
+no re-initialization, no restart, no state reset.
 
 Changes are applied as a STEP, deliberately. The aircraft keeps its velocity
 and attitude, so nothing diverges, but whatever trim you were holding will

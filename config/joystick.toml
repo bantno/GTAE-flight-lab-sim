@@ -59,7 +59,7 @@ output = "unipolar"
 # TFRP named in the lab notes. It presents 3 axes:
 #     axis 0  left toe brake   (rests at +1.000)
 #     axis 1  right toe brake  (rests at +1.000)
-#     axis 2  RUDDER           (self-centring, measured -0.573 .. +0.870 over a
+#     axis 2  RUDDER           (self-centering, measured -0.573 .. +0.870 over a
 #                               partial sweep; true travel is the full +/-1)
 #
 # The pedals are INVISIBLE to SDL 2.28.4 (pygame 2.6.1) - see README. They only

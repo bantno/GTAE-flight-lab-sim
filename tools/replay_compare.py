@@ -47,7 +47,7 @@ SIGNAL_MAP = {
     "engineSpeed__rpm_": "rpm",
 }
 
-#: Physically meaningful scale for each signal, used to report a normalised
+#: Physically meaningful scale for each signal, used to report a normalized
 #: error that is comparable across quantities with different units.
 SCALE = {
     "phi_deg": 10.0, "theta_deg": 10.0, "psi_deg": 10.0,
@@ -140,7 +140,7 @@ def main() -> None:
 
     worst = max(r[3] for r in rows) if rows else 0.0
     print("-" * 68)
-    print(f"worst normalised error: {worst:.3f}% of signal scale")
+    print(f"worst normalized error: {worst:.3f}% of signal scale")
 
     OUT.mkdir(exist_ok=True)
     with open(OUT / "difference_table.txt", "w", encoding="utf-8") as fh:

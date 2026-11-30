@@ -75,7 +75,7 @@ def coesa(h: np.ndarray | float):
     performs no geometric->geopotential conversion. Verified against R2024a:
     atmoscoesa(914.4) gives T = 282.2064 K = 288.15 - 0.0065*914.4 exactly,
     whereas converting first would give 282.2073 K. We reproduce MATLAB's
-    behaviour so the Python sim matches AE4803Sim rather than the textbook; at
+    behavior so the Python sim matches AE4803Sim rather than the textbook; at
     the lab's 914.4 m this is a 0.0009 K / 1.4e-5 kg/m^3 difference anyway.
     """
     scalar = np.isscalar(h) or np.ndim(h) == 0

@@ -61,7 +61,7 @@ installs nothing system-wide, and takes a couple of minutes.
 | stick fore/aft | pitch |
 | rudder pedals | yaw |
 | right throttle lever | throttle — start around **60 %** for 45 m/s |
-| **Wing leveler** checkbox | holds wings level and ball centred |
+| **Wing leveler** checkbox | holds wings level and ball centered |
 | **Altitude hold** checkbox | captures the current altitude and holds it |
 | **Auto-stop** checkbox | the model's own limits; untick to explore outside them |
 | **Pause** | freezes the sim; needed to edit derivatives |
@@ -230,7 +230,7 @@ Result against the lab's own solver settings, worst error as a percentage of
 each signal's physical scale:
 
 ```
-worst normalised error: 0.56 %
+worst normalized error: 0.56 %
 ```
 
 Most states are far better — `u`, `U`, `x`, `alt` agree to < 0.06 %. The

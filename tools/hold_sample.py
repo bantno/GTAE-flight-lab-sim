@@ -10,8 +10,8 @@ only has to be roughly right, and the sign of each axis falls straight out.
 Default protocol (edit HOLDS to change):
     1. stick FULL LEFT,  throttle IDLE
     2. stick FULL AFT,   throttle IDLE
-    3. stick CENTRED,    throttle FULL FORWARD
-    4. everything CENTRED / IDLE   (the reference)
+    3. stick CENTERED,    throttle FULL FORWARD
+    4. everything CENTERED / IDLE   (the reference)
 """
 from __future__ import annotations
 
@@ -23,10 +23,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 HOLDS = [
-    ("centre", "everything CENTRED, throttle at IDLE"),
+    ("center", "everything CENTERED, throttle at IDLE"),
     ("left", "hold stick FULL LEFT  (throttle still idle)"),
     ("aft", "hold stick FULL AFT / back  (throttle still idle)"),
-    ("full_throttle", "stick CENTRED, push throttle FULL FORWARD"),
+    ("full_throttle", "stick CENTERED, push throttle FULL FORWARD"),
 ]
 
 
@@ -97,8 +97,8 @@ def main() -> int:
         nm = f"{sticks[di].get_name()}  ax{a}"
         print(f"{nm:<34}" + "".join(f"{means[h][(di, a)]:+13.3f}" for h, _ in HOLDS))
 
-    print("\n--- interpretation (deviation from the centre hold) ---")
-    base = means["centre"]
+    print("\n--- interpretation (deviation from the center hold) ---")
+    base = means["center"]
     for key, hold_name in (("left", "ROLL"), ("aft", "PITCH"),
                            ("full_throttle", "THROTTLE")):
         devs = sorted(((abs(means[key][k] - base[k]), k) for k in labels), reverse=True)
@@ -109,7 +109,7 @@ def main() -> int:
         di, a = k
         delta = means[key][k] - base[k]
         print(f"{hold_name:9s}  axis {a} of '{sticks[di].get_name()}'  "
-              f"centre {base[k]:+.3f} -> {means[key][k]:+.3f}  (delta {delta:+.3f})")
+              f"center {base[k]:+.3f} -> {means[key][k]:+.3f}  (delta {delta:+.3f})")
         for d2, k2 in devs[1:3]:
             if d2 > 0.1:
                 print(f"           also: axis {k2[1]} of '{sticks[k2[0]].get_name()}' "

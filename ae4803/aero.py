@@ -128,8 +128,8 @@ def forces_and_moments(coeff6: np.ndarray, qbar: float, S: float,
                        b: float, cbar: float) -> tuple[np.ndarray, np.ndarray]:
     """Aerospace 'Aerodynamic Forces and Moments' block (SID 210), body axes.
 
-    inputAxes = outputForceAxes = outputMomentAxes = Body, and the centre of
-    pressure / centre of gravity inputs are both the constant [0 0 0], so the
+    inputAxes = outputForceAxes = outputMomentAxes = Body, and the center of
+    pressure / center of gravity inputs are both the constant [0 0 0], so the
     moment transfer term vanishes:
 
         F = qbar*S*[Cx, Cy, Cz]

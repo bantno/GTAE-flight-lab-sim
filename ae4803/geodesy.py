@@ -47,7 +47,7 @@ class FlatEarthToLLA:
     def __call__(self, xe: np.ndarray) -> tuple[float, float, float]:
         """``xe`` is the flat-earth NED position [m]; returns (lat, lon, alt).
 
-        Latitude/longitude in degrees, altitude in metres above the reference.
+        Latitude/longitude in degrees, altitude in meters above the reference.
         """
         px, py, pz = float(xe[0]), float(xe[1]), float(xe[2])
 

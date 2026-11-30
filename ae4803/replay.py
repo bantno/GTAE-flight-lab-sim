@@ -15,7 +15,7 @@ worth the full step height, which tells you nothing about the dynamics.
 
 Using C1-continuous raised-cosine pulses plus linear interpolation on both
 sides makes the input agree to ~1e-9, so the residual really is the model. The
-original hard-step profile is kept as :func:`profile_step` for the behavioural
+original hard-step profile is kept as :func:`profile_step` for the behavioral
 sanity check.
 """
 from __future__ import annotations
@@ -69,7 +69,7 @@ def profile(t: float) -> PilotCommands:
 
 
 def profile_step(t: float) -> PilotCommands:
-    """Original hard-step doublets - behavioural check, not numeric comparison."""
+    """Original hard-step doublets - behavioral check, not numeric comparison."""
     roll = pitch = yaw = 0.0
     thr = TRIM_THROTTLE
     if PITCH_PULSE[0] <= t < PITCH_PULSE[1]:

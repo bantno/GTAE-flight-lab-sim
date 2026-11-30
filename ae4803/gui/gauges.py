@@ -5,7 +5,7 @@ Aerospace dashboard blocks: Airspeed Indicator (Limits [40 130] kts),
 Altimeter, Artificial Horizon, Climb Rate Indicator (MaximumRate 4000 ft/min)
 and Heading Indicator.
 
-The airspeed dial additionally carries model-validity colour bands. The Beaver
+The airspeed dial additionally carries model-validity color bands. The Beaver
 coefficient set this sim uses is a fit about 45 m/s; well away from that the
 numbers are extrapolation, and the model's own auto-stop fires outside
 40-140 kts. The bands make that visible to the student instead of implicit.
@@ -151,7 +151,7 @@ class AirspeedIndicator(Instrument):
     #: Dial range, KNOTS. 180 covers the model's 90 m/s ceiling (175 kt).
     V_MIN, V_MAX = 0.0, 180.0
     A_MIN, A_MAX = 30.0, 330.0          # sweep, degrees clockwise from 12 o'clock
-    #: Labelled every MAJOR knots, ticked every MINOR.
+    #: Labeled every MAJOR knots, ticked every MINOR.
     MAJOR, MINOR = 20.0, 10.0
 
     def __init__(self, parent=None):
