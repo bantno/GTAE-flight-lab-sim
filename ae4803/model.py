@@ -120,6 +120,10 @@ class Outputs:
     cmd_pitch: float = 0.0
     cmd_yaw: float = 0.0
     cmd_throttle: float = 0.0
+    # pilot trim, in command units (see controls.TrimState)
+    trim_pitch: float = 0.0
+    trim_roll: float = 0.0
+    trim_yaw: float = 0.0
     # raw joystick commands (logged as stick_lat/long/pedal/throttle)
     stick_lat: float = 0.0
     stick_long: float = 0.0
@@ -145,6 +149,9 @@ class FlightModel:
             altitude_hold_on=self.p.altitude_hold_on,
         )
         self.autostop_cfg = autostop or AutoStopConfig()
+        #: pilot trim, adjustable in flight. Added to the stick before
+        #: the autopilots - see controls.TrimState.
+        self.trim = controls.TrimState()
         self.wind = wind or environment.WindModel(turbulence_on=False)
         self.lla = FlatEarthToLLA.from_params(self.p.trim.LongLat0)
 
@@ -254,8 +261,11 @@ class FlightModel:
         alt_ft = alt_m * M_TO_FT
 
         # --- Controls (SID 290) ---
+        # Trim offsets the STICK, so an autopilot that owns an axis still
+        # overrides it. Saturation happens in commands_to_surfaces.
+        trimmed = self.trim.applied_to(pilot)
         cmd, d_ap = self._autopilot(ap_state, phi_deg, theta_deg, beta_log_deg,
-                                    alt_ft, u_b, pilot)
+                                    alt_ft, u_b, trimmed)
         surf = controls.commands_to_surfaces(cmd, p.trim.da0, p.trim.de0, p.trim.dr0)
 
         # --- Aerodynamics (SID 27) + Engine (SID 164) ---
@@ -302,6 +312,9 @@ class FlightModel:
             o.rpm, o.manifold_pressure = surf.rpm, surf.manifold_pressure
             o.dpt = float(dpt)
             o.power_kW = engine.shaft_power_kW(surf.rpm, surf.manifold_pressure, rho)
+            o.trim_pitch = self.trim.pitch
+            o.trim_roll = self.trim.roll
+            o.trim_yaw = self.trim.yaw
             o.cmd_roll, o.cmd_pitch = cmd.roll, cmd.pitch
             o.cmd_yaw, o.cmd_throttle = cmd.yaw, cmd.throttle
             o.stick_lat, o.stick_long = pilot.roll, pilot.pitch

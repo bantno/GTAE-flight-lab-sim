@@ -88,6 +88,70 @@ class PilotCommands:
 
 
 @dataclass
+class TrimState:
+    """Pilot trim, in COMMAND units - the same -1..1 as the stick.
+
+    A trim tab moves where the stick has to sit for zero force, so modelling
+    it as an offset added to the pilot's command is both the simplest and the
+    most faithful thing here: the sum saturates at +/-1 exactly as the stick
+    does, so you cannot trim past full deflection, and the surface offset
+    comes out as GAIN * trim through the existing chain.
+
+    It is added to the PILOT command, before the autopilots. An autopilot that
+    owns an axis (wing leveler: roll and yaw; altitude hold: pitch) overwrites
+    the command outright, so trim on that axis correctly does nothing while it
+    is engaged, and reappears when it is switched off.
+
+    Sign conventions follow the commands, so in terms of what the aeroplane
+    does:
+        pitch > 0  nose up          (elevator gain is -20 deg)
+        roll  > 0  right wing down  (aileron gain is -15 deg)
+        yaw   > 0  nose LEFT        (rudder gain is +25 deg, and Cn_dr < 0 in
+                                     this coefficient set - see aero notes)
+    """
+    pitch: float = 0.0
+    roll: float = 0.0
+    yaw: float = 0.0
+
+    #: Trim authority. A real tab cannot drive the surface to its stop, and
+    #: letting it reach 1.0 would leave no stick travel on that side at all.
+    LIMIT: float = 0.5
+
+    AXES = ("pitch", "roll", "yaw")
+
+    def adjust(self, axis: str, delta: float) -> float:
+        # Check the name BEFORE dereferencing it, or a typo surfaces as an
+        # AttributeError from getattr rather than as the KeyError callers
+        # (and the command queue in procsim) expect.
+        if axis not in self.AXES:
+            raise KeyError(f"no such trim axis: {axis}")
+        return self.set(axis, getattr(self, axis) + delta)
+
+    def set(self, axis: str, value: float) -> float:
+        if axis not in self.AXES:
+            raise KeyError(f"no such trim axis: {axis}")
+        v = float(np.clip(value, -self.LIMIT, self.LIMIT))
+        setattr(self, axis, v)
+        return v
+
+    def reset(self) -> None:
+        self.pitch = self.roll = self.yaw = 0.0
+
+    def applied_to(self, cmd: "PilotCommands") -> "PilotCommands":
+        """The pilot command with trim added. Saturation happens downstream."""
+        return PilotCommands(roll=cmd.roll + self.roll,
+                             pitch=cmd.pitch + self.pitch,
+                             yaw=cmd.yaw + self.yaw,
+                             throttle=cmd.throttle)
+
+    def surface_deg(self) -> tuple[float, float, float]:
+        """What the trim is worth in degrees of (elevator, aileron, rudder)."""
+        return (ELEVATOR_GAIN * self.pitch,
+                AILERON_GAIN * self.roll,
+                RUDDER_GAIN * self.yaw)
+
+
+@dataclass
 class SurfaceState:
     """Everything the Controls subsystem emits."""
     uaero_rad: np.ndarray            # [de, da, dr, df] in radians

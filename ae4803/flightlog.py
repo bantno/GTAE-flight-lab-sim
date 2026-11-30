@@ -79,6 +79,9 @@ EXTRA_SIGNALS: tuple[tuple[str, str], ...] = (
     ("cmd_pitch", "cmd_pitch"),
     ("cmd_yaw", "cmd_yaw"),
     ("cmd_throttle", "cmd_throttle"),
+    ("trim_pitch", "trim_pitch"),
+    ("trim_roll", "trim_roll"),
+    ("trim_yaw", "trim_yaw"),
 )
 
 
@@ -100,6 +103,11 @@ class FlightLogger:
     params_mat: Path | None = None
     max_samples: int | None = None
     decimate: int = 1
+    #: Write a segment automatically every this many seconds of SIM time, so a
+    #: long run does not hold the whole flight in RAM. 0 disables it, and the
+    #: run then buffers everything until it ends - which is what the model did,
+    #: and is fine for a short flight.
+    autosave_seconds: float = 0.0
     #: ae4803.tuning.TuningLog, if parameters were changed in flight. Without
     #: this the log is uninterpretable after a mid-flight derivative change.
     tuning_log: object | None = None
@@ -107,9 +115,16 @@ class FlightLogger:
     _t: list[float] = field(default_factory=list, init=False)
     _rows: dict[str, list] = field(default_factory=dict, init=False)
     _n: int = field(default=0, init=False)
+    #: When this run started. Every segment of a run shares it, so the files
+    #: sort together and obviously belong to each other.
+    run_stamp: time.struct_time = field(default=None, init=False)
+    #: How many segments of this run have been taken so far.
+    segment_index: int = field(default=0, init=False)
 
     def __post_init__(self):
         self.log_dir = Path(self.log_dir)
+        if self.run_stamp is None:
+            self.run_stamp = time.localtime()
         for name, _, _ in SIGNALS:
             self._rows[name] = []
         for name, _ in EXTRA_SIGNALS:
@@ -131,15 +146,95 @@ class FlightLogger:
             self._rows[name].append(float(getattr(out, attr)))
 
     def reset(self) -> None:
-        """Discard everything recorded so far (used when the sim restarts)."""
+        """Discard everything recorded so far (used when the sim restarts).
+
+        A restart is a different flight, so it also takes a fresh run stamp and
+        starts segment numbering again - segments written before it describe
+        the old flight and should not share its name.
+        """
         self._t.clear()
         for k in self._rows:
             self._rows[k].clear()
         self._n = 0
+        self.run_stamp = time.localtime()
+        self.segment_index = 0
 
     @property
     def n_samples(self) -> int:
         return len(self._t)
+
+    @property
+    def first_time(self) -> float:
+        """Sim time of the oldest buffered sample - where a segment starts."""
+        return float(self._t[0]) if self._t else 0.0
+
+    @property
+    def last_time(self) -> float:
+        return float(self._t[-1]) if self._t else 0.0
+
+    def snapshot(self) -> "FlightLogger":
+        """Detached copy of what has been recorded, safe to save elsewhere.
+
+        Writing a .mat takes long enough that doing it on the physics thread
+        would overrun the step budget, but `record` appends to `_t` and then to
+        each of ~37 row lists one at a time, so a reader that arrives mid-record
+        sees them at different lengths and writes a log whose channels do not
+        line up. Copying truncated to the shortest list makes the copy
+        self-consistent whenever it is taken; take it on the physics thread
+        (between steps) and it is exact as well.
+
+        Nothing is cleared, so the run's final log is unaffected.
+        """
+        clone = FlightLogger(log_dir=self.log_dir, params_mat=self.params_mat,
+                             max_samples=self.max_samples,
+                             decimate=self.decimate)
+        n = min([len(self._t)] + [len(v) for v in self._rows.values()])
+        clone._t = list(self._t[:n])
+        clone._rows = {k: list(v[:n]) for k, v in self._rows.items()}
+        clone._n = self._n
+        clone.run_stamp = self.run_stamp
+        clone.segment_index = self.segment_index
+        return clone
+
+    def take_segment(self) -> "FlightLogger":
+        """Detach what is buffered AND remove it from this logger.
+
+        Segmented logging: each write carries only what is new, so the files
+        tile the flight rather than nesting, and the buffer is emptied instead
+        of growing for the whole run.
+
+        Call this on the physics thread, between steps. `record` appends to
+        `_t` and then to each row list in turn, so a caller arriving mid-record
+        would otherwise cut a sample in half - and here it would also delete
+        the half it did not take.
+        """
+        clone = self.snapshot()
+        n = clone.n_samples
+        del self._t[:n]
+        for v in self._rows.values():
+            del v[:n]
+        self.segment_index += 1
+        clone.segment_index = self.segment_index
+        return clone
+
+    def segment_filename(self) -> str:
+        """Name for this segment: the run's stamp, plus an index after the first.
+
+        The first segment keeps the model's plain mmddyy_HHMMSS.mat, so a short
+        flight that never segments produces exactly the file the lab convention
+        expects. Later segments get _s02, _s03 ... sharing the run's stamp so
+        they sort together and are obviously one flight.
+        """
+        stem = time.strftime("%m%d%y_%H%M%S", self.run_stamp)
+        base = stem if self.segment_index <= 1 else \
+            f"{stem}_s{self.segment_index:02d}"
+        d = Path(self.log_dir)
+        if not (d / f"{base}.mat").exists():
+            return f"{base}.mat"
+        for i in range(2, 1000):
+            if not (d / f"{base}_{i}.mat").exists():
+                return f"{base}_{i}.mat"
+        return f"{base}_{int(time.time() * 1000) % 100000}.mat"
 
     def _dataset(self):
         """Build a 1xN MATLAB STRUCT ARRAY standing in for Simulink's Dataset.

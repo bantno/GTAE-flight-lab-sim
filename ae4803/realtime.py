@@ -28,6 +28,7 @@ REALTIME_PRIORITY_CLASS needs admin, is not requested, and is not required.
 from __future__ import annotations
 
 import ctypes
+import queue
 import threading
 import time
 from dataclasses import dataclass, field
@@ -232,6 +233,15 @@ class RealTimeLoop:
         self._lock = threading.Lock()
         self._snapshot = None
         self._pilot = PilotCommands()
+        #: callables to run ON the physics thread, between steps
+        self._todo: "queue.Queue" = queue.Queue()
+        #: notifications for whoever is driving the UI
+        self._events: "queue.Queue" = queue.Queue()
+        self._dumps = 0
+        #: every log segment this run has written, in order
+        self.log_paths: list[str] = []
+        self._writers = 0
+        self._last_autosave = 0.0
 
     # --- control ----------------------------------------------------------
     def start(self) -> None:
@@ -275,6 +285,20 @@ class RealTimeLoop:
     def set_autostop(self, v: bool) -> None:
         self.model.autostop_cfg.enabled = bool(v)
 
+    def adjust_trim(self, axis: str, delta: float) -> float:
+        """Nudge one trim axis. Returns the value it settled at."""
+        return self.model.trim.adjust(axis, float(delta))
+
+    def set_trim(self, axis: str, value: float) -> float:
+        return self.model.trim.set(axis, float(value))
+
+    def reset_trim(self) -> None:
+        self.model.trim.reset()
+
+    @property
+    def trim(self):
+        return self.model.trim
+
     def restart(self) -> None:
         """Re-fly from the initial condition without tearing anything down.
 
@@ -303,6 +327,7 @@ class RealTimeLoop:
 
         if self.logger is not None:
             self.logger.reset()
+        self._last_autosave = 0.0
         with self._lock:
             self._snapshot = None
 
@@ -316,6 +341,109 @@ class RealTimeLoop:
         old = tuning.apply(self.model.p, key, float(value))
         self.tuning_log.record(self.sim_time, key, old, float(value))
         return old
+
+    # --- events and deferred work ----------------------------------------
+    def post(self, fn) -> None:
+        """Run `fn(self)` on the physics thread, between two steps."""
+        self._todo.put(fn)
+
+    def _emit(self, kind: str, text: str) -> None:
+        self._events.put((kind, text))
+
+    def poll_events(self) -> list[tuple[str, str]]:
+        """Drain pending (kind, text) notifications. Safe from any thread."""
+        out = []
+        while True:
+            try:
+                out.append(self._events.get_nowait())
+            except queue.Empty:
+                return out
+
+    def dump_log(self) -> None:
+        """Write the flight recorded so far WITHOUT stopping the run.
+
+        Two hops, deliberately. The segment has to be taken on the physics
+        thread so it cannot catch `record` midway through a sample; the .mat
+        write must NOT, because compressing it takes far longer than the 5 ms
+        step budget and every step of it would be an overrun. So: take the
+        segment between steps, then hand it to a throwaway writer thread and
+        carry on flying.
+        """
+        self.post(self._dump_on_thread)
+
+    def _dump_on_thread(self, _loop=None, automatic: bool = False) -> None:
+        if self.logger is None:
+            if not automatic:
+                self._emit("log_error", "logging is disabled for this run")
+            return
+        if not self.logger.n_samples:
+            if not automatic:
+                self._emit("log_error", "nothing new to write")
+            return
+
+        # Segmented: this EMPTIES the buffer, which is the whole point - the
+        # files tile the flight and RAM does not grow for the length of it.
+        seg = self.logger.take_segment()                # on the physics thread
+        seg.tuning_log = tuning.TuningLog(list(self.tuning_log.entries))
+        self._dumps += 1
+        t_end, n = self.sim_time, seg.n_samples
+        t_start = seg.first_time
+        meta = {"rate_hz": self.cfg.rate_hz,
+                "stopReason": "segment written in flight (the run continued)",
+                "segment": float(seg.segment_index),
+                "segmentAutomatic": 1.0 if automatic else 0.0,
+                "segmentStartTime": float(t_start),
+                "segmentEndTime": float(t_end),
+                "paramChangeCount": float(len(seg.tuning_log))}
+        self._last_autosave = self.sim_time
+
+        def write():
+            try:
+                path = seg.save(filename=seg.segment_filename(), metadata=meta)
+                with self._lock:
+                    self.log_paths.append(str(path))
+                self._emit("log_saved",
+                           f"{path}|{n}|{t_start:.1f}|{t_end:.1f}|"
+                           f"{seg.segment_index}|{1 if automatic else 0}")
+            except Exception as exc:                      # pragma: no cover
+                self._emit("log_error", f"could not write the log: {exc}")
+            finally:
+                with self._lock:
+                    self._writers -= 1
+
+        with self._lock:
+            self._writers += 1
+        threading.Thread(target=write, name="ae4803-logdump",
+                         daemon=True).start()
+
+    def _maybe_autosave(self) -> None:
+        """Write a segment every `autosave_seconds` of sim time.
+
+        Called once per step, so it has to be nearly free: a float compare,
+        and only then anything else. Skipped while a writer is still going,
+        rather than stacking threads - the samples simply ride along into the
+        next segment.
+        """
+        lg = self.logger
+        if lg is None or lg.autosave_seconds <= 0.0:
+            return
+        if self.sim_time - self._last_autosave < lg.autosave_seconds:
+            return
+        if self._writers:
+            return
+        self._dump_on_thread(automatic=True)
+
+    @property
+    def param_changes(self) -> int:
+        """How many parameter changes this loop has actually applied.
+
+        The GUI compares this before and after a push to confirm the model took
+        the values, which matters most in the separate-process case where
+        set_parameter is a queue put that cannot report failure. Same name and
+        meaning as PhysicsProcess.param_changes, so the panel does not care
+        which one it is talking to.
+        """
+        return len(self.tuning_log)
 
     @property
     def initial_flags(self) -> dict:
@@ -357,6 +485,7 @@ class RealTimeLoop:
                 # that resumes it - pause would be a one-way trip.
                 if self.on_poll is not None:
                     self.on_poll(self)
+                self._run_todo()
 
                 if self.paused or self.halted:
                     next_deadline = begin + h
@@ -377,6 +506,7 @@ class RealTimeLoop:
 
                 if self.logger is not None:
                     self.logger.record(out)
+                    self._maybe_autosave()
                 if self.xplane is not None:
                     self.xplane.send(out, begin)
                 if self.on_step is not None:
@@ -404,6 +534,22 @@ class RealTimeLoop:
 
         if self.on_stop is not None:
             self.on_stop(self)
+
+    def _run_todo(self) -> None:
+        """Work posted from another thread, run here between steps.
+
+        One job per iteration: these are short (a log snapshot), but running an
+        unbounded queue of them inside the step budget is how a convenience
+        becomes an overrun.
+        """
+        try:
+            fn = self._todo.get_nowait()
+        except queue.Empty:
+            return
+        try:
+            fn(self)
+        except Exception as exc:                          # pragma: no cover
+            self._emit("log_error", f"deferred task failed: {exc}")
 
     def _read_input(self) -> PilotCommands:
         src = self.input_source

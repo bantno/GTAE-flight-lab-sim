@@ -100,6 +100,7 @@ def build(cfg: dict, args) -> tuple:
             params_mat=(REPO / "data" / "sim_init.mat"
                         if lg.get("include_parameters", True) else None),
             decimate=int(lg.get("decimate", 4)),
+            autosave_seconds=float(lg.get("autosave_seconds", 300.0)),
         )
 
     sender = None
@@ -112,6 +113,7 @@ def build(cfg: dict, args) -> tuple:
             send_instruments=bool(xp.get("send_instruments", True)),
             instrument_allowlist=tuple(xp.get("instrument_allowlist", ())),
             override_planepath=bool(xp.get("override_planepath", True)),
+            override_engines=bool(xp.get("override_engines", True)),
             rate_hz=float(xp.get("rate_hz", 30.0)),
             legacy_digits=int(xp.get("legacy_digits", 10)),
         ))
@@ -146,12 +148,27 @@ def finish(loop, source, logger, sender, cfg) -> None:
             print(f"    - {w}")
     source.close()
     if logger is not None and logger.n_samples:
-        path = logger.save(metadata={
+        # The remainder, not the whole flight: autosave may already have
+        # written earlier segments.
+        seg = logger.take_segment()
+        seg.tuning_log = loop.tuning_log
+        path = seg.save(filename=seg.segment_filename(), metadata={
             "rate_hz": loop.cfg.rate_hz,
             "stopReason": loop.stop_reason or "",
             "inertiaMode": cfg.get("model", {}).get("inertia_mode", "simulink"),
+            "segment": float(seg.segment_index),
+            "segmentFinal": 1.0,
+            "segmentStartTime": float(seg.first_time),
+            "segmentEndTime": float(seg.last_time),
+            "paramChangeCount": float(len(loop.tuning_log)),
         })
-        print(f"  flight log      : {path}  ({logger.n_samples} samples)")
+        loop.log_paths.append(str(path))
+        print(f"  flight log      : {path}  ({seg.n_samples} samples)")
+    if len(loop.log_paths) > 1:
+        print(f"  log segments    : {len(loop.log_paths)} files, "
+              f"{Path(loop.log_paths[0]).name} .. {Path(loop.log_paths[-1]).name}")
+        print(f"                    load the run with "
+              f"matlab/load_pysim_run.m, or concatenate on t")
 
 
 def main() -> int:
@@ -171,6 +188,11 @@ def main() -> int:
                     help="disable the model's auto-stop for this run")
     ap.add_argument("--gui-tab", choices=["charts", "derivatives"], default="charts",
                     help="which right-hand tab to open on startup")
+    ap.add_argument("--gauge-overlay", action="store_true",
+                    help="start with the gauge strip in a frameless "
+                         "always-on-top window, to sit over the X-Plane view "
+                         "(X-Plane must be windowed or borderless, not "
+                         "exclusive full-screen)")
     ap.add_argument("--threaded", action="store_true",
                     help="run the physics on a thread instead of its own "
                          "process (simpler, but the GUI can then delay it)")
@@ -232,6 +254,8 @@ def main() -> int:
         if args.gui_tab == "derivatives" and win.params_panel is not None:
             win.right_tabs.setCurrentWidget(win.params_panel)
         win.show()
+        if args.gauge_overlay:
+            win.pop_out_gauges()
         proc.start()
 
         if args.duration:
@@ -288,7 +312,11 @@ def main() -> int:
 
     win = MainWindow(loop, joystick=source, xplane=sender, logger=logger,
                      on_quit=on_quit)
+    if args.gui_tab == "derivatives" and win.params_panel is not None:
+        win.right_tabs.setCurrentWidget(win.params_panel)
     win.show()
+    if args.gauge_overlay:
+        win.pop_out_gauges()
     loop.start()
 
     if args.duration:
