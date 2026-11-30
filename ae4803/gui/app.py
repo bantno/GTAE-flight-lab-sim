@@ -95,6 +95,23 @@ class StripChart(pg.PlotWidget):
     LEGEND_PT = f"{pt(7)}pt"
     TICK_PT = pt(7)
     MIN_HEIGHT = int(120 * UI_SCALE)
+    #: Gap pyqtgraph leaves between legend entries, and the width of the
+    #: colour sample it draws before each label. Needed as numbers, not just
+    #: as style, because _fit_legend has to predict how wide a row will be.
+    LEGEND_HSPACE = 18
+    LEGEND_SAMPLE = 26
+    #: How far the legend is anchored in from the plot edge - the x of the
+    #: offset= passed to addLegend. Budgeted at both ends so the last entry
+    #: does not end up flush against the border.
+    LEGEND_INSET = 6
+    #: The legend is always ONE ROW, so when the labels will not fit at the
+    #: standard size the font gives way instead of the layout. This is the one
+    #: place in the interface allowed below gauges.MIN_PT: a legend is read
+    #: once to learn which colour is which, not continuously like a readout,
+    #: and a single row of small text beats a wrapped row of large text.
+    #: Deliberately not unbounded - past this the label stops being legible
+    #: at all, and _fit_legend accepts a slightly wide row instead.
+    LEGEND_MIN_PT = 11
 
     def __init__(self, title: str, channels: list[str], y_range=None, parent=None):
         super().__init__(parent)
@@ -108,7 +125,19 @@ class StripChart(pg.PlotWidget):
             self._autoscale = False
         else:
             self._autoscale = True
-        self.addLegend(offset=(6, 4), labelTextSize=self.LEGEND_PT)
+        # The legend is an overlay inside the plot, so it runs off any edge it
+        # outgrows - and with five charts sharing the height it does. A single
+        # column was as tall as it had entries and dropped beta (attitude) and
+        # throttle (commands) off the bottom. One row is what reads best, so
+        # the row is fixed and _fit_legend shrinks the FONT to make the labels
+        # fit it, re-measuring on every resize.
+        self._channels = tuple(channels)
+        self._legend_pt = 0
+        self._legend_cols = 0
+        self._legend_avail = -1
+        self._legend = self.addLegend(offset=(6, 4),
+                                      labelTextSize=self.LEGEND_PT,
+                                      horSpacing=self.LEGEND_HSPACE)
         tick_font = QFont("Segoe UI", self.TICK_PT)
         for side in ("left", "bottom"):
             ax = self.getAxis(side)
@@ -121,6 +150,86 @@ class StripChart(pg.PlotWidget):
                 pen=pg.mkPen(CURVE_COLORS[i % len(CURVE_COLORS)], width=2.0), name=ch)
         self.setMinimumHeight(self.MIN_HEIGHT)
 
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._fit_legend()
+
+    def _fit_legend(self) -> None:
+        """Keep the legend on ONE ROW, shrinking the font until it fits.
+
+        Widest-label arithmetic rather than per-label packing: pyqtgraph's
+        legend columns are uniform, so a row of n entries is `n * widest`, not
+        the sum of the individual labels. 'stick_long' is what decides the
+        commands chart, and sizing off the average would overflow it.
+
+        The largest size that fits wins, so a wide window gets the full
+        LEGEND_PT back - this shrinks only where it has to.
+        """
+        # getattr, not a plain attribute read: pyqtgraph's setCentralWidget
+        # calls resizeEvent from inside PlotWidget.__init__, before our
+        # __init__ has run, and PlotWidget.__getattr__ turns the missing name
+        # into an AttributeError rather than returning None.
+        legend = getattr(self, "_legend", None)
+        if legend is None:
+            return
+        vb = self.getPlotItem().getViewBox()
+        avail = int(vb.width())
+        n = len(self._channels)
+        if avail <= 0 or not n:                               # pragma: no cover
+            return
+        if n != self._legend_cols:
+            self._legend_cols = n
+            legend.setColumnCount(n)                 # the single row
+        # Nothing to redo if the width has not moved - this runs on every
+        # resize step while the window is being dragged.
+        if avail == self._legend_avail:
+            return
+        self._legend_avail = avail
+
+        # Measure the real legend rather than predicting it. Estimating the
+        # row as n * (widest label + sample + spacing) looked reasonable and
+        # was wrong: pyqtgraph's per-entry overhead is about 70 px, not the
+        # 44 that the sample and spacing account for, so the estimate picked
+        # 15 pt for the commands chart and still overflowed by 84 px. Asking
+        # the laid-out item how wide it actually is has no such model to be
+        # wrong about.
+        # The legend is anchored 6 px in from the left, so a row exactly as
+        # wide as the plot overhangs the right edge by that much - 'throttle'
+        # sat flush against the border. Budget for the inset at both ends.
+        budget = avail - 2 * self.LEGEND_INSET
+        size = self.LEGEND_MIN_PT
+        for trial in range(pt(7), self.LEGEND_MIN_PT - 1, -1):
+            self._apply_legend_size(legend, trial)
+            if legend.boundingRect().width() <= budget:
+                size = trial
+                break
+        if size != trial:
+            self._apply_legend_size(legend, size)
+        self._legend_pt = size
+
+    @staticmethod
+    def _apply_legend_size(legend, size: int) -> None:
+        """Re-render the legend labels at `size`, then re-measure the legend.
+
+        LegendItem.setLabelTextSize is not enough on its own, and silently so:
+        it stores the attribute and calls update(), which is a repaint, but
+        never updateSize() - so the item's geometry, and boundingRect with it,
+        keeps the width it was first laid out at. Measured on pyqtgraph 0.14,
+        the commands legend reported 623 px at every size from 20 pt to 11 pt,
+        which made a measure-and-shrink loop run all the way to the floor and
+        still overflow.
+
+        Re-setting each label's TEXT is what makes LabelItem re-render at the
+        new size; setAttr alone does not. updateSize then recomputes the row
+        from the new item widths. Same four labels, same call order: 623 px at
+        20 pt, 539 at 16, 488 at 13, 460 at 11.
+        """
+        legend.opts["labelTextSize"] = f"{size}pt"
+        for _, label in legend.items:
+            label.setAttr("size", f"{size}pt")
+            label.setText(label.text)
+        legend.updateSize()
+
     def update_data(self, t: np.ndarray, data: dict[str, np.ndarray]) -> None:
         if len(t) == 0:
             return
@@ -132,6 +241,58 @@ class StripChart(pg.PlotWidget):
             y = data.get(ch)
             if y is not None and len(y) == len(t):
                 curve.setData(rel, y[::step])
+
+
+class ChartColumn(QScrollArea):
+    """The strip charts, sized so they all fit vertically without scrolling.
+
+    StripChart.MIN_HEIGHT is a fixed floor, and five of them at 264 px wanted
+    1352 px against a 1181 px viewport - so the fifth chart (body rates) was
+    permanently below the fold and you had to scroll to see it.
+
+    A smaller fixed floor would only be right at one window size. Instead the
+    floor is recomputed from the viewport on every resize, so the charts
+    divide whatever height there is: taller window, taller charts. Scrolling
+    is kept, but only as the fallback below ABS_MIN - at some point dividing
+    the space further stops being a chart and becomes a smear, and scrolling
+    a readable chart beats showing five unreadable ones.
+    """
+
+    #: The point below which a chart stops being worth drawing. Title and
+    #: bottom axis cost ~70 px of chrome between them at this font, so this
+    #: leaves roughly that much again for the trace itself.
+    ABS_MIN = int(70 * UI_SCALE)
+
+    def __init__(self, charts: tuple, spacing: int = 8, parent=None):
+        super().__init__(parent)
+        self._charts = charts
+        self._spacing = spacing
+        inner = QWidget()
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(spacing)
+        for c in charts:
+            lay.addWidget(c)
+        self.setWidget(inner)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._refit()
+
+    def _refit(self) -> None:
+        n = len(self._charts)
+        if not n:                                             # pragma: no cover
+            return
+        share = (self.viewport().height() - self._spacing * (n - 1)) // n
+        share = max(self.ABS_MIN, share)
+        for c in self._charts:
+            # Only on a real change. Setting it unconditionally re-triggers the
+            # layout on every resize step while the window is being dragged.
+            if c.minimumHeight() != share:
+                c.setMinimumHeight(share)
 
 
 class GaugeRow(QWidget):
@@ -895,10 +1056,6 @@ class MainWindow(QMainWindow):
         root.addLayout(left, 4)
 
         # ---- right: strip charts / derivative editor ----
-        charts = QWidget()
-        right = QVBoxLayout(charts)
-        right.setContentsMargins(0, 0, 0, 0)
-        right.setSpacing(8)
         self.ch_att = StripChart("attitude & flow angles  [deg]",
                                  ["phi", "theta", "alpha", "beta"], (-30, 30))
         self.ch_cmd = StripChart("pilot commands  [-1..1]",
@@ -906,18 +1063,11 @@ class MainWindow(QMainWindow):
         self.ch_spd = StripChart("airspeed  [m/s]", ["U"], (20, 80))
         self.ch_alt = StripChart("altitude  [m]", ["alt_m"], None)
         self.ch_rate = StripChart("body rates  [deg/s]", ["p", "q", "r"], (-30, 30))
-        for c in (self.ch_att, self.ch_cmd, self.ch_spd, self.ch_alt, self.ch_rate):
-            right.addWidget(c)
-
-        # The charts have a minimum height each, so five of them can want more
-        # room than the window has. Scrolling keeps them legible instead of
-        # squashing them to slivers when the window is short.
-        chart_scroll = QScrollArea()
-        chart_scroll.setWidget(charts)
-        chart_scroll.setWidgetResizable(True)
-        chart_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        chart_scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # ChartColumn divides its viewport between these so all five are on
+        # screen at once; it falls back to scrolling only when that would make
+        # them shorter than ChartColumn.ABS_MIN.
+        chart_scroll = ChartColumn((self.ch_att, self.ch_cmd, self.ch_spd,
+                                    self.ch_alt, self.ch_rate))
 
         self.right_tabs = QTabWidget()
         self.right_tabs.addTab(chart_scroll, "Strip charts")
