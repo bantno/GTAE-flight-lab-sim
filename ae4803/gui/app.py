@@ -19,10 +19,10 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtGui import QFont, QFontMetricsF, QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QGroupBox,
-                             QHBoxLayout, QLabel, QMainWindow, QPushButton,
-                             QScrollArea, QSizePolicy, QTabWidget, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout,
+                             QGroupBox, QHBoxLayout, QLabel, QMainWindow,
+                             QPushButton, QScrollArea, QSizePolicy, QStyle,
+                             QTabWidget, QVBoxLayout, QWidget)
 
 from .gauges import (AirspeedIndicator, Altimeter, AttitudeIndicator,
                      ClimbIndicator, HeadingIndicator, ACCENT, AMBER, BG,
@@ -138,7 +138,7 @@ class GaugeRow(QWidget):
     """The five instruments in a single row.
 
     One row rather than a 3x2 block so the strip can sit over the X-Plane
-    window like a real panel. Each Instrument draws square and centred
+    window like a real panel. Each Instrument draws square and centered
     (side = min(w, h)), so the row stays correct at any width - it just gets
     shorter, and 150 px is the floor each gauge enforces for itself.
     """
@@ -181,7 +181,7 @@ class GaugeRow(QWidget):
     def gauges(self) -> tuple:
         return (self.asi, self.adi, self.alt, self.hdg, self.vsi)
 
-    # Each Instrument draws at side = min(w, h) and centres itself, so a row
+    # Each Instrument draws at side = min(w, h) and centers itself, so a row
     # taller than one gauge is wide is just dead space - 320 px of it at the
     # default window size, stolen from the readouts and charts below. So the
     # row asks for exactly the height its width implies.
@@ -487,7 +487,16 @@ class MainWindow(QMainWindow):
         # Roomy by default: five strip charts and a 7-column
         # derivative table both want width, and the previous
         # 1480x900 left them cramped.
-        self.resize(1680, 1000)
+        #
+        # Clamped to the work area, and to the FRAME rather than the client
+        # area - a maximized-size client plus the title bar is taller than the
+        # screen, which is how the window used to end up with its bottom edge
+        # under the taskbar. The clamp is also the only honest signal when the
+        # layout's own minimum will not fit: resize() cannot shrink a window
+        # below minimumSizeHint, so without the check below a layout that
+        # outgrows the screen does so silently (this window asked for 1000 px
+        # and was being forced to 1462 by its minimum).
+        self.resize(self._fit_to_screen(1680, 1000))
 
         # Measured, not guessed: how tall a group-box title actually is at the
         # current font, so the box can leave room for it.
@@ -519,7 +528,7 @@ class MainWindow(QMainWindow):
             # White boxes: the default indicator is dark on a dark panel and
             # all but invisible. Styling ::indicator at all makes Qt stop
             # drawing the native tick, so the checked state needs its own
-            # look - a white ring round an accent centre, which also reads at
+            # look - a white ring round an accent center, which also reads at
             # a glance from across the desk.
             # Same border WIDTH in both states, or the checked box is
             # physically bigger than the unchecked ones and the row jumps
@@ -565,6 +574,7 @@ class MainWindow(QMainWindow):
         self._log_msg: tuple[str, bool] = ("", True)
 
         self._build()
+        self._warn_if_oversize()
 
         self._log_msg_timer = QTimer(self)
         self._log_msg_timer.setSingleShot(True)
@@ -578,6 +588,98 @@ class MainWindow(QMainWindow):
         self.chart_timer = QTimer(self)
         self.chart_timer.timeout.connect(self._refresh_charts)
         self.chart_timer.start(int(1000.0 / CHART_RATE_HZ))
+
+    # --- geometry ----------------------------------------------------------
+    def _frame_reserve(self) -> int:
+        """Height the title bar and border take on top of the client area.
+
+        Queried from the style rather than hard-coded: it is 31 px of title
+        plus a 1 px border on Windows 11 at 100%, and more under display
+        scaling or a different theme. Before show() there is no frame to
+        measure, so the style metric is the only thing available.
+        """
+        st = self.style()
+        return (st.pixelMetric(QStyle.PixelMetric.PM_TitleBarHeight)
+                + 2 * st.pixelMetric(QStyle.PixelMetric.PM_DefaultFrameWidth)
+                + 2)
+
+    def _fit_to_screen(self, w: int, h: int) -> QSize:
+        """`w` x `h`, shrunk to whatever the current screen can actually show."""
+        scr = self.screen() or QApplication.primaryScreen()
+        if scr is None:                                       # pragma: no cover
+            return QSize(w, h)
+        avail = scr.availableGeometry()
+        return QSize(min(w, avail.width()),
+                     min(h, avail.height() - self._frame_reserve()))
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self._place_on_screen()
+
+    def resizeEvent(self, ev):
+        """Re-clamp the position whenever the size changes.
+
+        Sizing the window correctly is not enough - Qt places it before the
+        layout has settled. Measured here: show() left a 1159 px frame at
+        y = 165, which fits; the layout then grew it to 1278 px and the bottom
+        edge landed at 1442 on a work area ending at 1391, putting Stop & save
+        and the trim row under the taskbar.
+
+        Hooking the resize rather than guessing a settling delay is what makes
+        this reliable: a deferred one-shot at show + 0 ms read the pre-settle
+        1159 px, correctly concluded nothing needed moving, and then the growth
+        happened after it had already run.
+        """
+        super().resizeEvent(ev)
+        self._place_on_screen()
+
+    def _place_on_screen(self) -> None:
+        """Shift the frame just far enough to sit inside the work area.
+
+        Minimal shift, not a recenter: the desktop may span several monitors
+        (10320 px wide on the rig this was written for), and centering on that
+        span would cut the window down the bezel between two of them.
+        """
+        # Reentrancy guard: move() does not resize, but moving across a
+        # monitor boundary with different DPI makes Windows rescale the
+        # window, which does - and that would call straight back in here.
+        if getattr(self, "_placing", False):
+            return
+        scr = self.screen() or QApplication.primaryScreen()
+        if scr is None:                                       # pragma: no cover
+            return
+        avail, fg = scr.availableGeometry(), self.frameGeometry()
+        x = min(max(fg.x(), avail.x()),
+                max(avail.x(), avail.right() - fg.width() + 1))
+        y = min(max(fg.y(), avail.y()),
+                max(avail.y(), avail.bottom() - fg.height() + 1))
+        if (x, y) != (fg.x(), fg.y()):
+            self._placing = True
+            try:
+                self.move(x, y)
+            finally:
+                self._placing = False
+
+    def _warn_if_oversize(self) -> None:
+        """Say so if the layout's own minimum cannot fit on this screen.
+
+        resize() cannot shrink a window below minimumSizeHint, so an oversized
+        layout does not fail - it just hangs off the bottom of the screen with
+        the controls under the taskbar. Printing the numbers turns that into
+        something findable: lower UI_SCALE / MIN_PT in gauges.py, or pop the
+        gauge strip out to reclaim its row.
+        """
+        scr = self.screen() or QApplication.primaryScreen()
+        if scr is None:                                       # pragma: no cover
+            return
+        avail = scr.availableGeometry()
+        need = self.minimumSizeHint()
+        budget = avail.height() - self._frame_reserve()
+        if need.height() > budget or need.width() > avail.width():
+            print(f"GUI: layout minimum is {need.width()}x{need.height()} px "
+                  f"but this screen offers {avail.width()}x{budget} - the "
+                  f"window will not fit. Lower UI_SCALE / MIN_PT in "
+                  f"ae4803/gui/gauges.py.")
 
     # --- layout -----------------------------------------------------------
     def _build(self) -> None:
@@ -652,8 +754,16 @@ class MainWindow(QMainWindow):
 
         # STATUS moved alongside FLIGHT DATA now that the gauges occupy a full
         # row of their own and no longer leave a spare grid cell for it.
-        # Stacked, not side by side: together they wanted 962 px of width.
-        mid = QVBoxLayout()
+        #
+        # SIDE BY SIDE, not stacked. Stacked, these two are 14 rows of readout
+        # in one column and wanted 766 px of the left column's 1446 - which put
+        # the window's minimum height at 1462 px, taller than a 1440p screen's
+        # 1392 px work area, so `self.resize(1680, 1000)` above was silently
+        # overridden and the window would not fit at all. Side by side the pair
+        # is max(9, 5) = 9 rows instead of 14 and costs ~250 px less height, at
+        # the price of ~962 px of width - which the left column has, and height
+        # is the scarce axis on every 16:9 screen.
+        mid = QHBoxLayout()
         mid.setSpacing(8)
         mid.addWidget(ro)
         mid.addWidget(status)
@@ -759,7 +869,7 @@ class MainWindow(QMainWindow):
             self.trim_readouts[axis] = val
             tl.addWidget(val, row, 3)
 
-        self.btn_trim_reset = QPushButton("Centre trim")
+        self.btn_trim_reset = QPushButton("Center trim")
         self.btn_trim_reset.setToolTip("Zero all three axes (Ctrl+0)")
         self.btn_trim_reset.clicked.connect(self._reset_trim)
         tl.addWidget(self.btn_trim_reset, len(spec_trim), 0, 1, 4)
