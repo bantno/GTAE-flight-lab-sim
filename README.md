@@ -9,6 +9,12 @@ to a MATLAB-readable log.
 It is written in Python and runs on an ordinary Windows account. No MATLAB
 license or administrator rights are required.
 
+![The same 2 s elevator doublet flown twice in YJFL: the default aircraft, and with pitch damping halved](docs/media/pitch-damping-compare.gif)
+
+*The same elevator doublet flown twice, from the same trimmed state. With
+the pitch-damping derivative `Cm_q` halved (bottom), the peak pitch rate
+grows from about 12 to 19 deg/s and the aircraft rings for longer.*
+
 ---
 
 ## About
@@ -158,6 +164,12 @@ The control panel also provides:
 | **Stop & save** | Ends the flight and writes the log |
 | **Pop out gauges** | Moves the gauges into a frameless, always-on-top window that can sit over the X-Plane view |
 | **Derivatives** tab | Edits stability and control derivatives. Changes are staged, then applied with **Update params**. |
+
+To change a derivative mid-flight: pause, set the new value or a scale
+factor, press **Update params**, then resume. The panel confirms when the
+model has taken the change, and the change is time-stamped in the flight log.
+
+![Halving Cm_q mid-flight in the Derivatives panel: Pause, enter 0.5 as the x factor, Update params, Resume](docs/media/derivative-edit.gif)
 
 The aerodynamic model is fitted to flight-test data around 45 m/s. Keep the
 airspeed needle in the green band (35–55 m/s). Outside it the model is
@@ -338,8 +350,10 @@ config/            simulation and input configuration
 data/              sim_init.mat and the original TARGET profile
 matlab/            reference generation and log loaders
 tools/             pre-flight, device, calibration and validation utilities
+  media/             scripts that render the README animations
 tests/             automated tests
 docs/              model notes and reference material
+  media/             README animations and how to regenerate them
 run.bat            launcher
 setup.bat          one-time environment setup
 run_sim.py         entry point
