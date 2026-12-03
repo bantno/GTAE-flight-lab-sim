@@ -85,7 +85,16 @@ h5py.
 
 ## Installation
 
-1. Clone or download this repository.
+1. Clone the repository, or download it as a ZIP from GitHub:
+
+   ```bat
+   git clone https://github.com/bantno/Yellow-Jacket-Flight-Lab-Sim.git
+   cd Yellow-Jacket-Flight-Lab-Sim
+   ```
+
+   Georgia Tech users can also clone the internal copy at
+   `https://github.gatech.edu/AREAL/Yellow-Jacket-Flight-Lab-Sim.git`.
+
 2. Run **`setup.bat`** once per Windows account.
 
 `setup.bat` creates a private Python 3.12 environment in
