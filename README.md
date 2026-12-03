@@ -92,9 +92,6 @@ h5py.
    cd Yellow-Jacket-Flight-Lab-Sim
    ```
 
-   Georgia Tech users can also clone the internal copy at
-   `https://github.gatech.edu/AREAL/Yellow-Jacket-Flight-Lab-Sim.git`.
-
 2. Run **`setup.bat`** once per Windows account.
 
 `setup.bat` creates a private Python 3.12 environment in
