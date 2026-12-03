@@ -341,6 +341,21 @@ run_sim.py         entry point
 
 ---
 
+## License
+
+Copyright © 2026 Brian Epstein.
+
+YJFL is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License, version 3 or (at your option) any
+later version. It is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY. See [`LICENSE`](LICENSE) for the full terms.
+
+The files in `data/` (`sim_init.mat` and the TARGET profile) come from the
+AE 4803 course's Simulink simulator and are included for compatibility. The
+license covers YJFL's own source code.
+
+---
+
 ## Acknowledgments
 
 - The DHC-2 Beaver model comes from the **Flight Dynamics and Control (FDC)
