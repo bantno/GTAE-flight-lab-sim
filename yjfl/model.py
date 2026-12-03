@@ -1,4 +1,4 @@
-"""The complete AE4803 flight simulator model.
+"""The complete YJFL flight simulator model.
 
 Assembles the Simulink block diagram into one continuous-time ODE:
 

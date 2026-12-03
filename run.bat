@@ -1,6 +1,6 @@
 @echo off
 REM ===================================================================
-REM  AE4803 Flight Simulator - start here.
+REM  Yellow Jacket Flight Lab (YJFL) - start here.
 REM
 REM  Double-click this file. It finds the Python environment, runs a
 REM  pre-flight check, and launches the simulator.
@@ -13,21 +13,21 @@ setlocal
 cd /d "%~dp0"
 
 echo.
-echo  AE4803 Flight Simulator
+echo  Yellow Jacket Flight Lab (YJFL)
 echo  =======================
 echo.
 
 REM --- find a Python environment, in order of preference -------------
 set "PY="
-if exist "%USERPROFILE%\.venvs\ae4803sim\python.exe"         set "PY=%USERPROFILE%\.venvs\ae4803sim\python.exe"
-if not defined PY if exist "%USERPROFILE%\.venvs\ae4803sim\Scripts\python.exe" set "PY=%USERPROFILE%\.venvs\ae4803sim\Scripts\python.exe"
+if exist "%USERPROFILE%\.venvs\yjfl\python.exe"         set "PY=%USERPROFILE%\.venvs\yjfl\python.exe"
+if not defined PY if exist "%USERPROFILE%\.venvs\yjfl\Scripts\python.exe" set "PY=%USERPROFILE%\.venvs\yjfl\Scripts\python.exe"
 if not defined PY if exist ".venv\Scripts\python.exe"        set "PY=.venv\Scripts\python.exe"
 
 if not defined PY (
   echo  No Python environment found for this Windows account.
   echo.
   echo  Looked for:
-  echo    %USERPROFILE%\.venvs\ae4803sim\python.exe
+  echo    %USERPROFILE%\.venvs\yjfl\python.exe
   echo    .venv\Scripts\python.exe
   echo.
   echo  Run  setup.bat  once to build it. It needs no administrator

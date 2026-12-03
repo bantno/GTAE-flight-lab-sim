@@ -16,14 +16,14 @@ import numpy as np
 import scipy.io as sio
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from ae4803 import (FlightModel, AutopilotConfig, AutoStopConfig,  # noqa: E402
+from yjfl import (FlightModel, AutopilotConfig, AutoStopConfig,  # noqa: E402
                     Params, replay)
 
 REPO = Path(__file__).resolve().parent.parent
 REF = REPO / "matlab" / "reference" / "ref_run.mat"
 OUT = REPO / "compare_out"
 
-# Simulink logged-signal name -> attribute on ae4803.model.Outputs
+# Simulink logged-signal name -> attribute on yjfl.model.Outputs
 SIGNAL_MAP = {
     "phi__deg_": "phi_deg",
     "theta__deg_": "theta_deg",

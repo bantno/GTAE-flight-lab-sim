@@ -11,7 +11,7 @@ from pathlib import Path
 import scipy.io as sio
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from ae4803 import replay  # noqa: E402
+from yjfl import replay  # noqa: E402
 
 T_END = 60.0
 

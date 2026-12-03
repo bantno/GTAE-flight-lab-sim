@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# AE4803 PySim - simulation configuration
+# YJFL - simulation configuration
 # ---------------------------------------------------------------------------
 
 [solver]
@@ -106,7 +106,7 @@ override_engines = true
 # Not every cockpit dataref is writable - most of sim/cockpit2/gauges/indicators
 # is recomputed each frame and silently ignores writes, and override_planepath
 # additionally freezes the systems pass that would derive them. See the measured
-# notes at the top of ae4803/xplane.py. Run
+# notes at the top of yjfl/xplane.py. Run
 #     python tools/xplane_dref_probe.py
 # with X-Plane open to re-measure on your build, then paste its output here to
 # send only what sticks. Empty list = send them all.

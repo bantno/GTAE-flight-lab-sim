@@ -13,10 +13,10 @@ import scipy.io as sio
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from ae4803 import AutopilotConfig, AutoStopConfig, FlightModel, Params, PilotCommands
-from ae4803 import aero, controls, dynamics, engine, environment, replay
-from ae4803.geodesy import FlatEarthToLLA
-from ae4803.params import INERTIA_AS_IN_MASK, INERTIA_PHYSICAL, INERTIA_SIMULINK
+from yjfl import AutopilotConfig, AutoStopConfig, FlightModel, Params, PilotCommands
+from yjfl import aero, controls, dynamics, engine, environment, replay
+from yjfl.geodesy import FlatEarthToLLA
+from yjfl.params import INERTIA_AS_IN_MASK, INERTIA_PHYSICAL, INERTIA_SIMULINK
 
 REPO = Path(__file__).resolve().parent.parent
 TRIM_THROTTLE = 0.618

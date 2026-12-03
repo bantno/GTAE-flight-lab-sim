@@ -33,7 +33,7 @@ end
 labDir = opt.LabDir;
 
 model    = 'AE4803Sim';
-workDir  = fullfile(tempdir, 'ae4803_ref_work');
+workDir  = fullfile(tempdir, 'yjfl_ref_work');
 refDir   = fullfile(here, 'reference');
 inputMat = fullfile(refDir, 'replay_input.mat');
 
@@ -91,7 +91,7 @@ for i = 1:size(tags, 1)
     add_block('simulink/Sources/From Workspace', fw, ...
         'VariableName', tags{i,2}, ...
         'SampleTime',   '0', ...
-        'Interpolate',  'on', ...         % linear interp, matches ae4803.replay.InterpolatedInput
+        'Interpolate',  'on', ...         % linear interp, matches yjfl.replay.InterpolatedInput
         'OutputAfterFinalValue', 'Holding final value', ...
         'Position', [p(1) p(2) p(1)+90 p(2)+24]);
     add_block('simulink/Signal Routing/Goto', gt, ...

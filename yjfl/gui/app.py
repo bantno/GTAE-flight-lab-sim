@@ -423,7 +423,7 @@ class GaugeOverlay(QWidget):
         self._zone = ""
         self._press_geom = None
         self._press_global = None
-        self.setWindowTitle("AE4803 gauges")
+        self.setWindowTitle("YJFL gauges")
         self.setWindowOpacity(self.OPACITY)
         self.setStyleSheet(
             f"background: rgb({BG.red()},{BG.green()},{BG.blue()});")
@@ -644,7 +644,7 @@ class MainWindow(QMainWindow):
         self.logger = logger
         self.on_quit = on_quit
 
-        self.setWindowTitle("AE4803 Flight Simulator - Python")
+        self.setWindowTitle("Yellow Jacket Flight Lab (YJFL)")
         # Roomy by default: five strip charts and a 7-column
         # derivative table both want width, and the previous
         # 1480x900 left them cramped.
@@ -840,7 +840,7 @@ class MainWindow(QMainWindow):
             print(f"GUI: layout minimum is {need.width()}x{need.height()} px "
                   f"but this screen offers {avail.width()}x{budget} - the "
                   f"window will not fit. Lower UI_SCALE / MIN_PT in "
-                  f"ae4803/gui/gauges.py.")
+                  f"yjfl/gui/gauges.py.")
 
     # --- layout -----------------------------------------------------------
     def _build(self) -> None:

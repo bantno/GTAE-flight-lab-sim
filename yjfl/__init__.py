@@ -1,4 +1,4 @@
-"""AE4803 flight simulator - standalone Python port of AE4803Sim.slx.
+"""YJFL (Yellow Jacket Flight Lab) - real-time Python flight simulator, a port of AE4803Sim.slx.
 
 The Simulink model remains the authority for the lab; this package reproduces
 its equations block-for-block so results are comparable, while adding a proper

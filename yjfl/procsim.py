@@ -102,7 +102,7 @@ def _child_main(cfg: dict, args_dict: dict, shared, seq, cmd_q, res_q,
 
     from types import SimpleNamespace
 
-    from ae4803.realtime import RealTimeLoop, LoopConfig
+    from yjfl.realtime import RealTimeLoop, LoopConfig
     from run_sim import build                         # reuse the same wiring
 
     args = SimpleNamespace(**args_dict)
@@ -272,7 +272,7 @@ class PhysicsProcess:
             target=_child_main,
             args=(cfg, args_dict, self._shared, self._seq, self._cmd_q,
                   self._res_q, self._evt_q),
-            name="ae4803-physics", daemon=False)
+            name="yjfl-physics", daemon=False)
 
     # --- lifecycle --------------------------------------------------------
     def start(self) -> None:

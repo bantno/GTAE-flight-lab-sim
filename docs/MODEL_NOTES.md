@@ -383,4 +383,4 @@ Ve_[m/s] (3 cols)  hdot_[ft/min]  alpha_[deg]  beta_[deg]  U_[m/s]
 ```
 
 The first four run at the joystick's 1/30 s rate; the rest at the solver rate.
-`ae4803/flightlog.py` writes exactly these names, in this order.
+`yjfl/flightlog.py` writes exactly these names, in this order.

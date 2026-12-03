@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from ae4803.joystick import JoystickConfig, JoystickReader  # noqa: E402
+from yjfl.joystick import JoystickConfig, JoystickReader  # noqa: E402
 
 BAR_W = 21
 

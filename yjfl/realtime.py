@@ -248,7 +248,7 @@ class RealTimeLoop:
         if self._thread is not None:
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="ae4803-physics",
+        self._thread = threading.Thread(target=self._run, name="yjfl-physics",
                                         daemon=True)
         self._thread.start()
 
@@ -413,7 +413,7 @@ class RealTimeLoop:
 
         with self._lock:
             self._writers += 1
-        threading.Thread(target=write, name="ae4803-logdump",
+        threading.Thread(target=write, name="yjfl-logdump",
                          daemon=True).start()
 
     def _maybe_autosave(self) -> None:

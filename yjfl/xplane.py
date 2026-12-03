@@ -284,7 +284,7 @@ class XPlaneSender:
             self.errors += 1
 
     def send(self, out, now: float, *, force: bool = False) -> bool:
-        """Send one frame from an ae4803.model.Outputs. Returns True if sent."""
+        """Send one frame from an yjfl.model.Outputs. Returns True if sent."""
         if self.sock is None:
             return False
         interval = 1.0 / self.cfg.rate_hz if self.cfg.rate_hz > 0 else 0.0

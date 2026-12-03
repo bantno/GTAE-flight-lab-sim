@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from ae4803.xplane import (INSTRUMENT_DREFS, OVERRIDE_ENGINES,  # noqa: E402
+from yjfl.xplane import (INSTRUMENT_DREFS, OVERRIDE_ENGINES,  # noqa: E402
                            OVERRIDE_PLANEPATH, PROBE_READONLY, pack_dref)
 
 
@@ -168,7 +168,7 @@ def main() -> int:
               f"writable on this build:")
         for p in dead:
             print(f"    {p}")
-        print("Those gauges will not move. Re-check ae4803/xplane.py.")
+        print("Those gauges will not move. Re-check yjfl/xplane.py.")
 
     if good:
         print("\nPaste into config/sim.toml under [xplane]:\n")

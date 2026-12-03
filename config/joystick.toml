@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# AE4803 PySim - joystick / HOTAS mapping
+# YJFL - joystick / HOTAS mapping
 #
 # TARGET must be CLOSED. With it closed SDL sees the real devices and we bind
 # BY NAME, so a reboot cannot re-order them the way "Joystick1" did.

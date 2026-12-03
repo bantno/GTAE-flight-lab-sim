@@ -98,7 +98,7 @@ h5py.
 2. Run **`setup.bat`** once per Windows account.
 
 `setup.bat` creates a private Python 3.12 environment in
-`%USERPROFILE%\.venvs\ae4803sim` and installs the dependencies. It uses an
+`%USERPROFILE%\.venvs\yjfl` and installs the dependencies. It uses an
 existing Python or conda installation if it finds a suitable one. Otherwise
 it offers to install Miniconda for the current user, building the environment
 from the `conda-forge` channel. It needs no administrator rights and changes
@@ -110,8 +110,8 @@ sync tools such as OneDrive don't try to sync its thousands of files.
 To build the environment by hand instead:
 
 ```bat
-conda create -p "%USERPROFILE%\.venvs\ae4803sim" -c conda-forge --override-channels python=3.12 -y
-"%USERPROFILE%\.venvs\ae4803sim\python.exe" -m pip install -r requirements.txt
+conda create -p "%USERPROFILE%\.venvs\yjfl" -c conda-forge --override-channels python=3.12 -y
+"%USERPROFILE%\.venvs\yjfl\python.exe" -m pip install -r requirements.txt
 ```
 
 ---
@@ -320,7 +320,7 @@ trigger a Windows firewall prompt.
 ## Repository layout
 
 ```
-ae4803/            simulator package
+yjfl/            simulator package
   params.py          parameters from sim_init.mat
   environment.py     atmosphere, gravity, wind and turbulence
   aero.py            aerodynamic forces and moments

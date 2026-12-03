@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""AE4803 Flight Simulator - launcher.
+"""Yellow Jacket Flight Lab (YJFL) - launcher.
 
     python run_sim.py                 # gauges + joystick + X-Plane output
     python run_sim.py --no-gui        # headless, prints timing on exit
@@ -21,14 +21,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 
-from ae4803 import (AutopilotConfig, AutoStopConfig, FlightModel,  # noqa: E402
+from yjfl import (AutopilotConfig, AutoStopConfig, FlightModel,  # noqa: E402
                     Params)
-from ae4803 import replay                                           # noqa: E402
-from ae4803.environment import WindModel                            # noqa: E402
-from ae4803.flightlog import FlightLogger                           # noqa: E402
-from ae4803.joystick import JoystickConfig, JoystickReader, ScriptedJoystick  # noqa: E402
-from ae4803.realtime import LoopConfig, RealTimeLoop                # noqa: E402
-from ae4803.xplane import XPlaneConfig, XPlaneSender                # noqa: E402
+from yjfl import replay                                           # noqa: E402
+from yjfl.environment import WindModel                            # noqa: E402
+from yjfl.flightlog import FlightLogger                           # noqa: E402
+from yjfl.joystick import JoystickConfig, JoystickReader, ScriptedJoystick  # noqa: E402
+from yjfl.realtime import LoopConfig, RealTimeLoop                # noqa: E402
+from yjfl.xplane import XPlaneConfig, XPlaneSender                # noqa: E402
 
 CONFIG = REPO / "config" / "sim.toml"
 
@@ -212,8 +212,8 @@ def main() -> int:
         from PyQt6.QtCore import QTimer
         from PyQt6.QtWidgets import QApplication
 
-        from ae4803.gui.app import MainWindow
-        from ae4803.procsim import PhysicsProcess
+        from yjfl.gui.app import MainWindow
+        from yjfl.procsim import PhysicsProcess
 
         print(f"solver: fixed-step RK4 at {rate:g} Hz, inertia_mode = {inertia}")
         print(inertia_note(inertia))
@@ -298,7 +298,7 @@ def main() -> int:
         return 0
 
     from PyQt6.QtWidgets import QApplication
-    from ae4803.gui.app import MainWindow
+    from yjfl.gui.app import MainWindow
 
     app = QApplication(sys.argv)
     done = {"flag": False}

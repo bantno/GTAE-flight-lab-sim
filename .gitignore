@@ -5,7 +5,7 @@ __pycache__/
 .pytest_cache/
 
 # Virtual environments (the venv for this project lives OUTSIDE the repo,
-# at %USERPROFILE%\.venvs\ae4803sim, to keep OneDrive from syncing ~20k files)
+# at %USERPROFILE%\.venvs\yjfl, to keep OneDrive from syncing ~20k files)
 .venv/
 venv/
 env/

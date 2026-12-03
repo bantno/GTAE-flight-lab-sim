@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from ae4803.xplane import DREF_HEADER, VEHX_HEADER  # noqa: E402
+from yjfl.xplane import DREF_HEADER, VEHX_HEADER  # noqa: E402
 
 
 def decode_vehx(data: bytes) -> str:

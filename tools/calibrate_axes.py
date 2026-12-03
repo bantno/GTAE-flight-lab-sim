@@ -59,7 +59,7 @@ def main() -> int:
 
     wanted = None
     if args.mapped:
-        from ae4803.joystick import JoystickConfig
+        from yjfl.joystick import JoystickConfig
         cfg = JoystickConfig.load()
         wanted = {(c.device.lower(), c.axis): name for name, c in cfg.controls.items()}
 

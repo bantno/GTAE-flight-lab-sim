@@ -13,11 +13,11 @@ import scipy.io as sio
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from ae4803 import AutoStopConfig, AutopilotConfig, FlightModel, PilotCommands, replay
-from ae4803.flightlog import SIGNALS, FlightLogger
-from ae4803.joystick import ScriptedJoystick, StaleAxisWatchdog, StaleCheckConfig
-from ae4803.realtime import LoopConfig, RealTimeLoop
-from ae4803.xplane import (DREF_HEADER, VEHX_HEADER, XPlaneConfig, XPlaneSender,
+from yjfl import AutoStopConfig, AutopilotConfig, FlightModel, PilotCommands, replay
+from yjfl.flightlog import SIGNALS, FlightLogger
+from yjfl.joystick import ScriptedJoystick, StaleAxisWatchdog, StaleCheckConfig
+from yjfl.realtime import LoopConfig, RealTimeLoop
+from yjfl.xplane import (DREF_HEADER, VEHX_HEADER, XPlaneConfig, XPlaneSender,
                            pack_dref, pack_legacy_string, pack_vehx)
 
 

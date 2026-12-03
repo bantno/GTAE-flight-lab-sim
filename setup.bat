@@ -1,6 +1,6 @@
 @echo off
 REM ===================================================================
-REM  AE4803 Flight Simulator - one-time environment setup.
+REM  Yellow Jacket Flight Lab (YJFL) - one-time environment setup.
 REM
 REM  Run this ONCE per Windows account. It creates a private Python
 REM  environment under your own user profile and installs the packages.
@@ -11,10 +11,10 @@ REM ===================================================================
 setlocal
 cd /d "%~dp0"
 
-set "VENV=%USERPROFILE%\.venvs\ae4803sim"
+set "VENV=%USERPROFILE%\.venvs\yjfl"
 
 echo.
-echo  AE4803 Flight Simulator - setup
+echo  Yellow Jacket Flight Lab (YJFL) - setup
 echo  ===============================
 echo  Target environment: %VENV%
 echo.

@@ -128,7 +128,7 @@ def check_target() -> None:
 def check_joystick() -> None:
     os.environ.setdefault("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
     try:
-        from ae4803.joystick import JoystickConfig, JoystickReader
+        from yjfl.joystick import JoystickConfig, JoystickReader
     except Exception as exc:
         record(FAIL, "joystick module", str(exc))
         return
@@ -188,7 +188,7 @@ def check_xplane() -> None:
 
 def main() -> int:
     print("=" * 68)
-    print(" AE4803 PySim - pre-flight check")
+    print(" YJFL - pre-flight check")
     print("=" * 68)
     check_python()
     check_packages()

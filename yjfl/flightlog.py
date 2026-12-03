@@ -108,7 +108,7 @@ class FlightLogger:
     #: run then buffers everything until it ends - which is what the model did,
     #: and is fine for a short flight.
     autosave_seconds: float = 0.0
-    #: ae4803.tuning.TuningLog, if parameters were changed in flight. Without
+    #: yjfl.tuning.TuningLog, if parameters were changed in flight. Without
     #: this the log is uninterpretable after a mid-flight derivative change.
     tuning_log: object | None = None
 
@@ -255,7 +255,7 @@ class FlightLogger:
             vdt[0, 0]["Time"] = t
             vdt[0, 0]["Data"] = data
             arr[0, i]["Name"] = name
-            arr[0, i]["BlockPath"] = "AE4803 PySim"
+            arr[0, i]["BlockPath"] = "YJFL"
             arr[0, i]["Values"] = vdt
         return arr
 
@@ -298,7 +298,7 @@ class FlightLogger:
                                        "new": np.zeros((0, 1))}
 
         payload["logInfo"] = {
-            "source": "AE4803 PySim",
+            "source": "YJFL",
             "created": time.strftime("%Y-%m-%d %H:%M:%S", ts),
             "nSamples": float(len(self._t)),
             **{k: v for k, v in (metadata or {}).items()},
