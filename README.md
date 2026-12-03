@@ -13,26 +13,21 @@ license or administrator rights are required.
 
 ## About
 
-YJFL was built for the flight simulator lab of Georgia Tech's AE 4803 *Flight
-Test Engineering* course, where students fly maneuvers, record the response
-and extract stability and control characteristics from the data.
+YJFL is an open-source, real-time flight simulator that students can use to
+learn flight testing hands-on. It was built for Georgia Tech's AE 4803
+*Flight Test Engineering* course, where students fly maneuvers, record the
+aircraft's response and extract its stability and control characteristics
+from the data.
 
-The lab originally ran on a Simulink model (`AE4803Sim.slx`). Two problems
-with that setup motivated this project:
+No MATLAB is needed. The simulator, its tools and its tests need only Python
+and free, open-source libraries. X-Plane is optional and only provides the
+out-the-window view. Flight
+logs are standard `.mat` files that open in Python (`scipy.io.loadmat`) as
+well as in MATLAB.
 
-- **Unreliable input hardware.** The stick, throttle and pedals reached
-  Simulink through Thrustmaster TARGET, which merges them into one virtual
-  controller. Axes could swap after a reboot, and the throttle could stop
-  updating after sitting idle.
-- **No guaranteed real-time pacing.** The model used a variable-step solver
-  with nothing tying simulation time to the wall clock.
-
-YJFL reimplements the same aircraft model, block for block, as a standalone
-Python program. It reads each input device directly by name and integrates
-the equations of motion on a fixed-step clock. The port is checked against
-the Simulink model (see [Validation](#validation)). Its flight logs keep the
-Simulink signal names and layout, so existing MATLAB post-processing scripts
-continue to work.
+The source is open, so students can see exactly how the aircraft is modeled,
+from the aerodynamic coefficients to the equations of motion. They can
+change a stability derivative in flight and feel the result straight away.
 
 **Author:** Brian Epstein, Aerial Robotics and Experimental Autonomy Lab
 (AREAL), Georgia Institute of Technology.
@@ -59,9 +54,9 @@ continue to work.
   altitude hold autopilots; pitch, roll and yaw trim; pause and restart.
 - **In-flight derivative editing:** pause, change any of the stability and
   control derivatives, and resume. Every change is time-stamped in the log.
-- **MATLAB-compatible logging:** `.mat` logs that match the Simulink
-  `SigsOut` dataset layout. Long flights are written in segments, and a
-  loader script joins them back together.
+- **Flight logging:** every flight is saved as a `.mat` file that opens in
+  Python or MATLAB. Long flights are written in segments, and loader scripts
+  join them back together.
 - **Validation tooling:** scripts that run the Simulink model and YJFL on the
   same recorded inputs and report the difference.
 
