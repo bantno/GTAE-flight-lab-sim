@@ -1,220 +1,261 @@
-# AE4803 Flight Simulator — Python port
+# Yellow Jacket Flight Lab (YJFL)
 
-A standalone Python real-time simulator reproducing `AE4803Sim.slx` (the FDC /
-Delft DHC-2 Beaver model), built to fix two problems with the Simulink lab:
+A real-time, pilot-in-the-loop flight simulator for teaching flight test
+engineering. YJFL flies a nonlinear six-degree-of-freedom model of the de
+Havilland Canada DHC-2 Beaver from a physical stick, throttle and rudder
+pedals, uses X-Plane as the out-the-window display, and records every flight
+to a MATLAB-readable log.
 
-1. **No TARGET.** The joystick, throttle and pedals are read directly through
-   SDL and bound **by device name**, so a reboot can no longer swap the axes and
-   there is no virtual-device layer to silently stop updating. A watchdog warns
-   if an axis freezes while others move — the old throttle fault.
-2. **Real time, properly.** A fixed-step RK4 integrator scheduled against the
-   wall clock, with the physics in its own **process** so drawing cannot delay
-   it. Measured at 200 Hz with the full GUI running: **0 overruns, p99 lateness
-   63 µs, real-time factor 1.0002.**
-
-The Simulink model is untouched and remains the authority for the course. This
-repo never writes to the lab folder.
+It is written in Python and runs on an ordinary Windows account. No MATLAB
+license or administrator rights are required.
 
 ---
 
-## For students: running the simulator
+## About
 
-### Every session — three steps
+YJFL was built for the flight simulator lab of Georgia Tech's AE 4803 *Flight
+Test Engineering* course, where students fly maneuvers, record the response
+and extract stability and control characteristics from the data.
 
-1. **Close TARGET completely.** Check the system tray; it is not enough to
-   close the window. While TARGET runs it hides the stick, throttle and pedals
-   behind one virtual controller and the sim will see nothing.
-2. **Start X-Plane** and load an aircraft (not sitting at the menu).
-3. **Double-click `run.bat`.**
+The lab originally ran on a Simulink model (`AE4803Sim.slx`). Two problems
+with that setup motivated this project:
 
-That is the whole procedure. `run.bat` finds the Python environment, runs a
-pre-flight check, and starts the sim. Close the window when you are done — the
-timing statistics print to the console and your flight log is written to
-`flightlogs\mmddyy_HHMMSS.mat`.
+- **Unreliable input hardware.** The stick, throttle and pedals reached
+  Simulink through Thrustmaster TARGET, which merges them into one virtual
+  controller. Axes could swap after a reboot, and the throttle could stop
+  updating after sitting idle.
+- **No guaranteed real-time pacing.** The model used a variable-step solver
+  with nothing tying simulation time to the wall clock.
 
-If anything is wrong, pre-flight says so in plain language before the sim
-starts, e.g. *"TARGET is RUNNING"* or *"joystick: 1 control unbound"*. You can
-run it on its own at any time:
+YJFL reimplements the same aircraft model, block for block, as a standalone
+Python program. It reads each input device directly by name and integrates
+the equations of motion on a fixed-step clock. The port is checked against
+the Simulink model (see [Validation](#validation)). Its flight logs keep the
+Simulink signal names and layout, so existing MATLAB post-processing scripts
+continue to work.
+
+**Author:** Brian Epstein, Aerial Robotics and Experimental Autonomy Lab
+(AREAL), Georgia Institute of Technology.
+
+---
+
+## Features
+
+- **Nonlinear 6DOF Beaver model:** quaternion equations of motion, the full
+  FDC Beaver aerodynamic and engine model, COESA atmosphere, WGS84 gravity
+  and optional Dryden turbulence.
+- **Real-time execution:** fixed-step RK4 at 200 Hz (configurable), paced
+  against the wall clock. The physics runs in its own process, so the user
+  interface cannot delay it. Timing statistics are reported at the end of
+  every run.
+- **Direct hardware input:** joystick, throttle and pedals are read through
+  SDL2 and matched by device name, with per-axis inversion, calibration and
+  dead zones set in a configuration file.
+- **X-Plane visualization:** X-Plane 12 shows the aircraft and drives its
+  cockpit instruments from the simulator's state, with X-Plane's own flight
+  model switched off.
+- **Instructor and student interface:** airspeed, attitude, altimeter,
+  heading and vertical speed gauges; live strip charts; wing leveler and
+  altitude hold autopilots; pitch, roll and yaw trim; pause and restart.
+- **In-flight derivative editing:** pause, change any of the stability and
+  control derivatives, and resume. Every change is time-stamped in the log.
+- **MATLAB-compatible logging:** `.mat` logs that match the Simulink
+  `SigsOut` dataset layout. Long flights are written in segments, and a
+  loader script joins them back together.
+- **Validation tooling:** scripts that run the Simulink model and YJFL on the
+  same recorded inputs and report the difference.
+
+---
+
+## Requirements
+
+| | |
+|---|---|
+| Operating system | Windows 10 or 11 |
+| Python | 3.12 (installed automatically by `setup.bat` if needed) |
+| Visualization | X-Plane 12, optional |
+| Input hardware | Thrustmaster HOTAS Warthog stick and throttle, and T-Pendular-Rudder pedals. Other devices work once they are named in `config/joystick.toml`. |
+| MATLAB | Only for validating against the Simulink model or post-processing logs |
+
+Python dependencies are listed in [`requirements.txt`](requirements.txt).
+All of them are prebuilt wheels: NumPy, SciPy, pygame-ce, PyQt6, pyqtgraph and
+h5py.
+
+> **Use `pygame-ce`, not `pygame`.** The upstream `pygame` package bundles an
+> older SDL (2.28) that does not detect the T-Pendular-Rudder pedals at all.
+> `pygame-ce` bundles SDL 2.32, which does. Both install as `import pygame`,
+> so installing the wrong one makes the rudder pedals silently disappear.
+
+---
+
+## Installation
+
+1. Clone or download this repository.
+2. Run **`setup.bat`** once per Windows account.
+
+`setup.bat` creates a private Python 3.12 environment in
+`%USERPROFILE%\.venvs\ae4803sim` and installs the dependencies. It uses an
+existing Python or conda installation if it finds a suitable one. Otherwise
+it offers to install Miniconda for the current user, building the environment
+from the `conda-forge` channel. It needs no administrator rights and changes
+nothing system-wide.
+
+The environment is kept outside the repository on purpose, so that cloud
+sync tools such as OneDrive don't try to sync its thousands of files.
+
+To build the environment by hand instead:
+
+```bat
+conda create -p "%USERPROFILE%\.venvs\ae4803sim" -c conda-forge --override-channels python=3.12 -y
+"%USERPROFILE%\.venvs\ae4803sim\python.exe" -m pip install -r requirements.txt
+```
+
+---
+
+## Running the simulator
+
+1. **Close Thrustmaster TARGET completely**, including from the system tray.
+   While TARGET is running, it hides the physical devices behind its virtual
+   controller.
+2. **Start X-Plane** and load an aircraft. You can skip this step if you
+   don't need the visuals.
+3. **Run `run.bat`.**
+
+`run.bat` finds the Python environment and runs a pre-flight check that
+reports any problem in plain language, for example *"TARGET is RUNNING"* or
+*"joystick: 1 control unbound"*. It then starts the simulator. When you close
+the window, the timing statistics are printed to the console and the flight
+log is saved.
+
+To run the pre-flight check on its own:
 
 ```bat
 python tools\preflight.py
 ```
 
-### First time on a given Windows account — one extra step
+### Flying
 
-Run **`setup.bat`** once. It builds a private Python environment under your own
-user profile and installs the packages. It needs **no administrator rights**,
-installs nothing system-wide, and takes a couple of minutes.
-
-> **Important:** the environment lives in *your* user profile
-> (`%USERPROFILE%\.venvs\ae4803sim`), so it is per-Windows-account. If the lab
-> machine is shared under one login, setup has already been done and students
-> only ever touch `run.bat`. If students log in with their own accounts, each
-> one runs `setup.bat` once. They also each need their own copy of this folder,
-> because the current one lives in a personal OneDrive.
-
-### In the sim
-
-| control | what it does |
+| Input | Function |
 |---|---|
-| stick left/right | roll |
-| stick fore/aft | pitch |
-| rudder pedals | yaw |
-| right throttle lever | throttle — start around **60 %** for 45 m/s |
-| **Wing leveler** checkbox | holds wings level and ball centered |
-| **Altitude hold** checkbox | captures the current altitude and holds it |
-| **Auto-stop** checkbox | the model's own limits; untick to explore outside them |
-| **Pause** | freezes the sim; needed to edit derivatives |
-| **Derivatives** tab | change stability derivatives, paused, mid-flight |
+| Stick left/right | Roll |
+| Stick fore/aft | Pitch |
+| Rudder pedals | Yaw |
+| Right throttle lever | Throttle. About 60 % holds level flight at 45 m/s. |
+| Ctrl+Up / Ctrl+Down | Pitch trim |
+| Ctrl+Left / Ctrl+Right | Roll trim |
+| Ctrl+0 | Center all trim |
 
-Keep the airspeed needle in the **green band** (35–55 m/s). That is where the
-Beaver coefficient set is a good fit; outside it you are extrapolating, and the
-model's auto-stop fires below 40 kts or above 140 kts.
+The control panel also provides:
 
-### If something goes wrong
-
-| symptom | fix |
+| Control | Function |
 |---|---|
-| "No Python environment found" | run `setup.bat` once |
-| "TARGET is RUNNING" | close it from the system tray |
-| A control does nothing | `python tools\check_mapping.py`, move everything, see which reads 0 |
-| No devices at all | `python tools\list_devices.py` — almost always TARGET still running |
-| Aircraft does not move in X-Plane | check X-Plane has an aircraft loaded and is accepting UDP on 49000 |
-| Sim stops by itself | auto-stop fired — usually a stall. The console prints the reason |
+| **Wing leveler** | Holds the wings level and the sideslip at zero |
+| **Altitude hold** | Captures the current altitude and holds it |
+| **Auto-stop** | Freezes the simulation at the model's envelope limits. Untick it to fly outside them. |
+| **Pause** / **Restart** | Freeze the simulation, or fly again from the initial condition |
+| **Dump log** | Saves the flight so far without stopping |
+| **Stop & save** | Ends the flight and writes the log |
+| **Pop out gauges** | Moves the gauges into a frameless, always-on-top window that can sit over the X-Plane view |
+| **Derivatives** tab | Edits stability and control derivatives. Changes are staged, then applied with **Update params**. |
 
-### Options
+The aerodynamic model is fitted to flight-test data around 45 m/s. Keep the
+airspeed needle in the green band (35–55 m/s). Outside it the model is
+extrapolating. With the default limits, auto-stop triggers below 40 kt or
+above 140 kt, or at an angle of attack beyond 20°.
 
-| flag | effect |
+### Command-line options
+
+`run.bat` passes its arguments through to `run_sim.py`.
+
+| Option | Effect |
 |---|---|
-| `--no-gui` | headless; prints timing on exit |
-| `--scripted` | fly the built-in doublet profile, no hardware needed |
-| `--no-xplane` | don't send UDP |
-| `--no-log` | don't write a flight log |
-| `--rate 100` | override the step rate |
-| `--duration 120` | stop after 120 s of sim time |
-| `--threaded` | physics on a thread instead of a process (worse timing) |
-| `--devices` | list joysticks and exit |
+| `--no-gui` | Run headless and print the timing statistics on exit |
+| `--scripted` | Fly a built-in doublet input profile, with no hardware needed |
+| `--no-xplane` | Don't send data to X-Plane |
+| `--no-log` | Don't write a flight log |
+| `--no-autostop` | Disable auto-stop for this run |
+| `--rate HZ` | Override the physics step rate |
+| `--duration S` | Stop after this many seconds of simulation time |
+| `--gauge-overlay` | Start with the gauges popped out over X-Plane |
+| `--gui-tab {charts,derivatives}` | Choose which tab opens on startup |
+| `--threaded` | Run the physics in a thread instead of a separate process (timing is worse) |
+| `--devices` | List the detected input devices and exit |
+| `--config PATH` | Use a different simulation configuration file |
 
----
+### Troubleshooting
 
-## Environment (no admin rights needed)
-
-Already set up on this machine:
-
-* **Python 3.12.13** at `%USERPROFILE%\.venvs\ae4803sim\python.exe`, created
-  with the existing per-user miniconda (`%LOCALAPPDATA%\miniconda3`).
-  Python 3.14 is also installed but **pygame has no 3.14 wheel**, which is why
-  the env is 3.12.
-* Packages, all prebuilt wheels: numpy, scipy, **pygame-ce** (SDL 2.32.10 —
-  see the pedals warning below; upstream pygame will NOT see the rudder),
-  PyQt6, pyqtgraph, h5py, matplotlib, pytest.
-* The venv lives **outside** this folder on purpose — it is ~20 000 files and
-  OneDrive would sync every one of them.
-
-To recreate it:
-
-```bat
-"%LOCALAPPDATA%\miniconda3\Scripts\conda.exe" create -p "%USERPROFILE%\.venvs\ae4803sim" python=3.12 -y
-"%USERPROFILE%\.venvs\ae4803sim\python.exe" -m pip install -r requirements.txt
-```
-
-Nothing here needs administrator rights, a driver install, or a system service.
-Two optional per-user Windows tweaks are attempted and are not required:
-`timeBeginPeriod(1)` (works) and `HIGH_PRIORITY_CLASS` (currently **refused** on
-this machine — the sim prints a note and runs at NORMAL priority with no
-measurable penalty). `REALTIME_PRIORITY_CLASS` needs admin and is never
-requested.
-
----
-
-## New lab procedure
-
-1. **Close TARGET.** Fully — check the system tray. While TARGET runs it hides
-   the three physical Thrustmaster devices behind one virtual controller, and
-   SDL will not see them.
-2. **Start X-Plane** and confirm the UDP plugin is loaded. The sim sends VEHX +
-   DREF packets to `127.0.0.1:49000`, which is what `AE4803Sim.slx` sends.
-3. **Run `run_sim.py`.** It prints which device each control bound to. If a
-   control says `UNBOUND`, run `tools\list_devices.py`.
-4. **Fly.** Toggle the wing leveler / altitude hold with the check boxes.
-5. **Close the window.** Timing statistics print to the console and a log is
-   written to `flightlogs\mmddyy_HHMMSS.mat`.
-
-### The mapping, as measured on this rig (2026-11-15, verified in flight)
-
-| control | device | axis | notes |
-|---|---|---|---|
-| roll | `Joystick - HOTAS Warthog` | 0 | full travel ±0.99 |
-| pitch | `Joystick - HOTAS Warthog` | 1 | full travel ±0.99 |
-| yaw | `T-Pendular-Rudder` | 2 | `invert = true`; axes 0/1 are the toe brakes, resting at +1.0 |
-| throttle | `Throttle - HOTAS Warthog` | 2 | right lever, `unipolar` |
-
-> ### ⚠ The rudder pedals require pygame-**ce**, not pygame
->
-> The pedals on this rig are a **T-Pendular-Rudder** (TPR, `VID_044F&PID_B68F`),
-> not the TFRP named in the lab notes. Upstream `pygame` 2.6.1 bundles
-> **SDL 2.28.4, which does not enumerate this device at all** — it is simply
-> absent from `pygame.joystick.get_count()`, while Windows, `joy.cpl` and
-> Device Manager all show it as present and working. No SDL hint changes this
-> (`SDL_JOYSTICK_RAWINPUT`, `_HIDAPI`, `_WGI`, `_ALLOW_BACKGROUND_EVENTS` were
-> all tried).
->
-> `pygame-ce` 2.5.8 bundles **SDL 2.32.10**, which sees it. The two packages are
-> drop-in compatible (both `import pygame`), so the only change is the
-> requirement. **Do not "fix" a dependency warning by installing upstream
-> pygame — the rudder will silently disappear.**
-
-### If the axes look wrong
-
-```bat
-python tools\check_mapping.py      # shows the actual pilot commands, live
-python tools\calibrate_axes.py     # raw per-axis bars, if you need them
-```
-
-`check_mapping.py` is the better one: it shows what the model actually
-receives, after name matching, inversion, calibration and dead zones, and
-reports the travel each command reached so a control stuck at 0 is obvious.
-
-Note the sign convention: a **positive yaw command yaws the nose left** in this
-coefficient set, so the right pedal must produce a *negative* yaw command —
-hence `invert = true` on the yaw axis. (See `docs/MODEL_NOTES.md` §3.)
+| Symptom | Fix |
+|---|---|
+| "No Python environment found" | Run `setup.bat` |
+| "TARGET is RUNNING" | Exit TARGET from the system tray |
+| No input devices detected | Run `python tools\list_devices.py`. The usual cause is TARGET still running. |
+| A control has no effect | Run `python tools\check_mapping.py` and move each control to see which reads zero |
+| The aircraft doesn't move in X-Plane | Make sure an aircraft is loaded and X-Plane accepts UDP on port 49000 |
+| The simulation freezes by itself | Auto-stop has triggered, usually from a stall. Press **Restart**. |
 
 ---
 
 ## Configuration
 
-* `config/sim.toml` — step rate, autopilots, auto-stop, X-Plane, logging, wind,
-  and `inertia_mode`.
-* `config/joystick.toml` — device names, axis numbers, inversion, calibrated
-  ranges, dead zones (the ±0.01 from `sim_init.mat`), and the stale-axis
-  watchdog.
+| File | Contents |
+|---|---|
+| `config/sim.toml` | Step rate, inertia model, autopilots, auto-stop limits, X-Plane connection, logging and wind |
+| `config/joystick.toml` | Device names, axis numbers, inversion, calibrated ranges, dead zones and polling rate |
+| `data/sim_init.mat` | Aircraft parameters, taken unchanged from the course's Simulink model |
 
-All model parameters come from `data/sim_init.mat`, a verbatim copy of the lab's
-file, so both sims start from identical numbers.
+The default axis mapping is:
+
+| Command | Device | Axis | Notes |
+|---|---|---|---|
+| Roll | `Joystick - HOTAS Warthog` | 0 | |
+| Pitch | `Joystick - HOTAS Warthog` | 1 | |
+| Yaw | `T-Pendular-Rudder` | 2 | Inverted. Axes 0 and 1 are the toe brakes. |
+| Throttle | `Throttle - HOTAS Warthog` | 2 | Right lever, unipolar |
+
+To check or recalibrate the mapping:
+
+| Tool | Purpose |
+|---|---|
+| `python tools\check_mapping.py` | Shows the pilot commands live, exactly as the model receives them |
+| `python tools\guided_calibrate.py` | Walks through calibrating each axis step by step |
+| `python tools\calibrate_axes.py` | Shows the raw reading of every axis |
+
+In this coefficient set, a positive yaw command yaws the nose **left**. That
+is why the yaw axis is inverted.
 
 ---
 
 ## Flight logs
 
-Written to `flightlogs/` with the same `mmddyy_HHMMSS.mat` name the Simulink
-`StopFcn` used, containing:
+Logs are written to `flightlogs/` as `mmddyy_HHMMSS.mat`, the same naming the
+Simulink model used. Each log contains:
 
-* `sigsOut` — a **1×25 MATLAB struct array** with the same 25 signal names and
-  the same `.Name` / `.Values.Time` / `.Values.Data` layout the Simulink
-  `Dataset` exposes, so `sigsOut(i).Values.Data` keeps working. (Python cannot
-  construct a real `Simulink.SimulationData.Dataset` — that is a MATLAB object.)
-* `sigs` — the same signals keyed by valid MATLAB names, easier to use.
-* `t`, `extra` (lat/lon/ρ/q̄/dpt/power/…), `logInfo`.
-* Every parameter from `sim_init.mat`, as the `StopFcn` saved.
+- `sigsOut`: a 1×25 struct array with the same signal names and
+  `.Name` / `.Values.Time` / `.Values.Data` layout as the Simulink dataset, so
+  `sigsOut(i).Values.Data` works unchanged.
+- `sigs`: the same signals as fields with valid MATLAB names.
+- `t`, `extra` (latitude, longitude, density, dynamic pressure, engine power,
+  trim and more), `logInfo` and `paramChanges` (any derivative edits made in
+  flight).
+- A copy of every parameter from `sim_init.mat`.
+
+Long flights are saved in segments every 300 s of simulation time
+(`_s02`, `_s03`, …) so memory use stays bounded. Load a single file or a full
+segmented run from MATLAB:
 
 ```matlab
-[sigs, t, raw] = load_pysim_log('flightlogs/111526_152137.mat');
+addpath('matlab')
+[sigs, t] = load_pysim_log('flightlogs/111526_152137.mat');   % one file
+[sigs, t] = load_pysim_run('flightlogs/111526_152137.mat');   % all segments of a run
 plot(t, sigs.U__m_s_)
 ```
 
 ---
 
-## Validation against Simulink
+## Validation
+
+YJFL is validated by flying the Simulink model and the Python model on the
+same recorded control inputs and comparing every output signal:
 
 ```bat
 python tools\make_input_profile.py
@@ -222,28 +263,34 @@ matlab -batch "addpath('matlab'); make_reference"
 python tools\replay_compare.py
 ```
 
-`make_reference.m` copies the model to a temp folder, loads **that copy**,
-swaps the joystick for the recorded input, simulates headless, and closes with
-`close_system(model, 0)`. **The lab's `AE4803Sim.slx` is never written to.**
+`make_reference.m` runs a temporary copy of the Simulink model headless, so
+the original `.slx` is never modified. The comparison plots are written to
+`compare_out/`.
 
-Result against the lab's own solver settings, worst error as a percentage of
-each signal's physical scale:
+With the inertia model set to match Simulink exactly, the worst error across
+all signals is **0.56 % of that signal's physical scale**. Most states agree to better
+than 0.06 %. `tools\convergence_check.py` also compares both simulators
+against a tight-tolerance Simulink reference across step sizes.
 
-```
-worst normalized error: 0.56 %
-```
+Measured real-time performance on the lab computer at 200 Hz, with the full
+interface running: no step overruns, 99th-percentile lateness of 63 µs, and a
+real-time factor of 1.0002.
 
-Most states are far better — `u`, `U`, `x`, `alt` agree to < 0.06 %. The
-residual is concentrated in `psi` and `y`, which integrate.
+### Differences from the Simulink model
 
-`tools\convergence_check.py` goes further: it compares both the lab's loose
-solver (ode23, RelTol 1e-2) and Python at 100–1000 Hz against a tight-tolerance
-Simulink run (ode45, RelTol 1e-10). This is how the inertia-transposition bug
-was found — before the fix the Python error *plateaued* at ~3 % regardless of
-step size, which is the signature of a model difference rather than integration
-error.
+The Simulink model has a few defects. YJFL corrects one by default and can
+reproduce or correct the others through settings in `config/sim.toml`.
 
-Comparison plots land in `compare_out/`.
+| Issue in `AE4803Sim.slx` | YJFL default | Setting |
+|---|---|---|
+| The inertia matrix is asymmetric, which no rigid body can have. | Uses a symmetric tensor, which changes roll, yaw and sideslip by about 1 % | `inertia_mode` |
+| The auto-stop altitude test (`abs(alt) < 0`) can never trigger. | Reproduced as-is | `fix_altitude_test` |
+| The actuator models in `sim_init.mat` are not connected. | Matches Simulink: surfaces move instantly | — |
+
+The validation scripts always use `inertia_mode = "simulink"`, so they measure
+how faithful the port is rather than these intentional differences. The full
+analysis, including the open question about the sign of the product of
+inertia, is in [`docs/MODEL_NOTES.md`](docs/MODEL_NOTES.md).
 
 ---
 
@@ -253,59 +300,62 @@ Comparison plots land in `compare_out/`.
 python -m pytest -q
 ```
 
-42 tests, ~75 s. Covers parameters, atmosphere/gravity against MATLAB
-references, quaternion kinematics, the control chain and lookup tables,
-aerodynamic sign conventions, trimmed flight, control response directions,
-both autopilots, auto-stop, the X-Plane packet layouts over a real loopback
-socket, the log format, the stale-axis watchdog, and the real-time loop.
+The test suite runs offline, with no hardware, X-Plane or MATLAB needed. It
+covers the parameters, atmosphere and gravity, the quaternion kinematics, the
+control chain, aerodynamic sign conventions, trimmed flight, control response,
+the autopilots, auto-stop, the X-Plane packet format, the log format and the
+real-time loop. Tests that compare against MATLAB reference data are skipped
+when that data is absent.
 
-Everything runs offline — no hardware, no X-Plane, no MATLAB. (The two tests
-that compare against MATLAB references skip if the reference files are absent.)
-
-The fake X-Plane listener is useful on its own:
-
-```bat
-python tools\fake_xplane_listener.py
-```
-
-It binds to `127.0.0.1` only, so Windows does not raise a firewall prompt.
+For testing without X-Plane, `tools\fake_xplane_listener.py` receives and
+prints the simulator's packets. It listens on `127.0.0.1` only, so it doesn't
+trigger a Windows firewall prompt.
 
 ---
 
-## Layout
+## Repository layout
 
 ```
-ae4803/
-  params.py       parameters from sim_init.mat; inertia variants
-  environment.py  COESA atmosphere, WGS84 gravity, Dryden wind
-  aero.py         datum + actuator increments + body-rate damping
-  engine.py       pow/eng — shaft power, dpt, propulsive coefficients
-  dynamics.py     6DOF quaternion equations of motion, RK4
-  controls.py     command → deflection, lookup tables, PID
-  model.py        the assembled model, autopilots, auto-stop
-  geodesy.py      Flat Earth to LLA
-  realtime.py     fixed-step wall-clock loop, timing statistics
-  procsim.py      physics in a separate process (shared-memory seqlock)
-  joystick.py     SDL input bound by device name, stale-axis watchdog
-  xplane.py       VEHX + DREF packets; legacy string sender
-  flightlog.py    .mat logging in the Simulink dataset layout
-  replay.py       the shared comparison input profile
-  gui/            gauges and strip charts
-tools/            device list, axis calibration, UDP listener, comparison
-matlab/           reference generation (never writes to the lab folder)
-docs/             MODEL_NOTES.md — what the .slx actually does
+ae4803/            simulator package
+  params.py          parameters from sim_init.mat
+  environment.py     atmosphere, gravity, wind and turbulence
+  aero.py            aerodynamic forces and moments
+  engine.py          engine power and propulsive forces
+  dynamics.py        6DOF quaternion equations of motion, RK4
+  controls.py        command-to-deflection chain, lookup tables, autopilots
+  model.py           assembled aircraft model and auto-stop
+  geodesy.py         flat-Earth to latitude/longitude/altitude
+  realtime.py        fixed-step wall-clock loop and timing statistics
+  procsim.py         physics process with shared-memory state exchange
+  joystick.py        SDL input bound by device name
+  xplane.py          X-Plane UDP output
+  flightlog.py       MATLAB .mat logging
+  tuning.py          in-flight derivative editing
+  replay.py          shared validation input profile
+  gui/               gauges, strip charts and derivative panel
+config/            simulation and input configuration
+data/              sim_init.mat and the original TARGET profile
+matlab/            reference generation and log loaders
+tools/             pre-flight, device, calibration and validation utilities
+tests/             automated tests
+docs/              model notes and reference material
+run.bat            launcher
+setup.bat          one-time environment setup
+run_sim.py         entry point
 ```
 
 ---
 
-## Other known issues in the original model
+## Acknowledgments
 
-Reproduced bug-for-bug by default, each with a config switch to correct it.
-
-1. **The 6DOF block uses the transpose of the mask inertia matrix** — invisible
-   for any proper symmetric inertia, visible there because the mask is
-   asymmetric. Only relevant in `inertia_mode = "simulink"`.
-2. **The auto-stop altitude test `abs(alt_ft) < 0` can never fire**, so flying
-   into the ground never stops the sim. `fix_altitude_test = true` corrects it.
-3. The actuator state-space models in `sim_init.mat` are **not in the signal
-   path** — the `Actuators` subsystem is a pass-through.
+- The DHC-2 Beaver model comes from the **Flight Dynamics and Control (FDC)
+  toolbox** by Marc O. Rauw (Delft University of Technology): M. O. Rauw,
+  *A SIMULINK Environment for Flight Dynamics and Control Analysis:
+  Application to the DHC-2 "Beaver"*, MSc thesis, Delft University of
+  Technology, 1993.
+- The model structure, parameters and lab procedure come from the AE 4803
+  *Flight Test Engineering* simulator at the Georgia Tech School of Aerospace
+  Engineering.
+- X-Plane is a product of Laminar Research. Thrustmaster, HOTAS Warthog and
+  TARGET are trademarks of Guillemot Corporation. YJFL is not affiliated with
+  either company.
