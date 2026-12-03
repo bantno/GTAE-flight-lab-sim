@@ -68,6 +68,33 @@ change a stability derivative in flight and feel the result straight away.
 
 ---
 
+## Flight-test modes
+
+The classic dynamic modes of the Beaver, each flown from trim in YJFL with
+the default parameters. Damping ratios and periods are fitted to the
+simulator's own response.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/mode-short-period.gif" alt="Short-period mode: pitch rate after an elevator doublet" width="100%"></td>
+    <td width="50%"><img src="docs/media/mode-phugoid.gif" alt="Phugoid mode: airspeed after an elevator pulse, at 6x speed" width="100%"></td>
+  </tr>
+  <tr>
+    <td><b>Short period.</b> A quick, well-damped pitch oscillation after an elevator doublet (ζ 0.60, ω<sub>n</sub> 3.3 rad/s).</td>
+    <td><b>Phugoid.</b> A slow, lightly damped exchange of airspeed and altitude (period 24 s), shown at 6× speed. The wing leveler holds the wings level for the 90 s run.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/mode-dutch-roll.gif" alt="Dutch roll: yaw rate and sideslip after a rudder doublet" width="100%"></td>
+    <td><img src="docs/media/mode-roll.gif" alt="Roll response: roll rate and bank angle after an aileron pulse" width="100%"></td>
+  </tr>
+  <tr>
+    <td><b>Dutch roll.</b> Yaw rate and sideslip oscillate together after a rudder doublet (period 6.2 s, ζ 0.45).</td>
+    <td><b>Roll response.</b> Roll rate and bank angle after an aileron pulse.</td>
+  </tr>
+</table>
+
+---
+
 ## Requirements
 
 | | |
